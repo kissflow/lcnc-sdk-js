@@ -22,14 +22,14 @@ export type PayloadSortItem = {
 
 export type PayloadOptions = {
     Columns?: any[];
-    Filters?: any;
+    Filter?: any;
     Sort?: PayloadSortItem[];
     FilterParam?: any;
 };
 
 export type ProcessPayloadOptions = {
     Columns?: any[];
-    Filters?: any;
+    Filter?: any;
     Sort?: PayloadSortItem[];
 };
 
