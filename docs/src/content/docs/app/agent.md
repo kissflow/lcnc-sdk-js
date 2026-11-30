@@ -86,9 +86,10 @@ const { ExecutionId, Status } = await agent.execute({
 ```
 
 `execute` is never retried. If it fails with `AGENT_EXECUTE_OUTCOME_UNKNOWN`,
-the run may still have started; `AGENT_EXECUTE_NOT_SENT` means it did not. App
-code cannot list runs, so after `AGENT_EXECUTE_OUTCOME_UNKNOWN` tell the user
-the request may still be in progress instead of starting another run.
+the run may still have started; `AGENT_EXECUTE_NOT_SENT` means it did not. After
+`AGENT_EXECUTE_OUTCOME_UNKNOWN`, tell the user the request may still be in
+progress instead of starting another run; it shows up in `listExecutions` once
+the Agent service has it.
 
 ### Get execution
 
@@ -111,6 +112,39 @@ const execution = await agent.getExecution(executionId);
   Status: "Completed", // Queued | NotStarted | Running | Completed | Failed
   Output: { items: [{ summary: "Two standing desks for the design team.", needs_review: true }] },
   CreatedAt: "…", StartedAt: "…", CompletedAt: "…"
+}
+```
+
+### List executions
+
+Reads one page of the Agent's runs, newest first: its run history. The app's
+developers (Admin or Edit) see every person's runs, including test runs of the
+Draft (`Stage: "Draft"`); anyone else sees only their own runs. A page shorter
+than `pageSize` is the last one. Runs are kept for 100 days. Each run has the
+fields `getExecution` returns; inputs and a step-by-step trace are not included.
+
+##### Parameters
+
+| Parameter          | type   | Description                                  |
+| ------------------ | ------ | -------------------------------------------- |
+| options.pageNumber | Number | A whole number from 1. Default 1.            |
+| options.pageSize   | Number | A whole number from 1 to 50. Default 20.     |
+
+##### Syntax
+
+```js
+const { Data } = await agent.listExecutions({ pageNumber: 1, pageSize: 50 });
+const failed = Data.filter((run) => run.Status === "Failed");
+```
+
+##### Return
+
+```js
+{
+  Data: [
+    { ExecutionId: "…", Status: "Failed", Stage: "Live", Error: { Code: "KISSFLOW_ERROR_20608", Retryable: true }, CreatedAt: "…" },
+    { ExecutionId: "…", Status: "Completed", Stage: "Live", Output: { items: [/* … */] }, CreatedAt: "…", CompletedAt: "…" }
+  ]
 }
 ```
 

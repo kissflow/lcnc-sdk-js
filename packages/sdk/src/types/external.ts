@@ -486,6 +486,18 @@ export type AgentExecution = {
     CompletedAt?: string;
 };
 
+export type AgentExecutionListOptions = {
+    /** A whole number from 1; default 1. */
+    pageNumber?: number;
+    /** A whole number from 1 to 50; default 20. */
+    pageSize?: number;
+};
+
+/** One page of an Agent's runs, newest first. A page shorter than `pageSize` is the last one. */
+export type AgentExecutionList = {
+    Data: AgentExecution[];
+};
+
 /**
  * How an Agent call fails: `error` is the message text and `errorCode` either the platform code
  * (`KISSFLOW_ERROR_…`) or an `AGENT_…` code, including `AGENT_HOST_TIMEOUT`, `AGENT_REQUEST_NOT_SENT`,

@@ -5,7 +5,9 @@ import {
 	AgentError,
 	AgentExecuteOptions,
 	AgentExecution,
-	AgentExecutionAccepted
+	AgentExecutionAccepted,
+	AgentExecutionList,
+	AgentExecutionListOptions
 } from "../types/external";
 
 // A read that the host never answers fails instead of hanging (an older host ignores these commands).
@@ -16,6 +18,9 @@ const WATCH_ACK_TIMEOUT_MS = 60_000;
 // The host stops observing 330 s after registration, after one last read of up to 60 s; this covers a host that
 // stops answering.
 const WATCH_DEADLINE_MS = 420_000;
+// The Agent service's own defaults, sent explicitly so every host asks for the same page.
+const DEFAULT_PAGE_NUMBER = 1;
+const DEFAULT_PAGE_SIZE = 20;
 
 const TERMINAL_STATUSES = ["Completed", "Failed"];
 
@@ -75,9 +80,9 @@ export class Agent extends BaseSDK {
 	 * use {@link onExecutionComplete} or {@link getExecution} for the result.
 	 *
 	 * Never retried: if the call fails with `AGENT_EXECUTE_OUTCOME_UNKNOWN`, a run may still have
-	 * started, and app code cannot list runs to find it: tell the user the request may still be in
-	 * progress instead of starting another. `AGENT_EXECUTE_NOT_SENT` means it was not sent (for
-	 * example, the user is offline).
+	 * started: tell the user the request may still be in progress instead of starting another, and
+	 * look for it later with {@link listExecutions}. `AGENT_EXECUTE_NOT_SENT` means it was not sent
+	 * (for example, the user is offline).
 	 *
 	 * @example
 	 * const { ExecutionId } = await agent.execute({ inputData: { request: "Two desks", amount: 54000 } });
@@ -109,6 +114,33 @@ export class Agent extends BaseSDK {
 			{
 				timeoutMs: READ_TIMEOUT_MS,
 				timeoutError: sdkError("AGENT_HOST_TIMEOUT", "The host did not answer the Agent execution request."),
+				sendError: NOT_SENT
+			}
+		).promise;
+	}
+
+	/**
+	 * Read one page of the Agent's runs, newest first: the run history. The App's developers (Admin
+	 * or Edit) see every person's runs, test runs of the Draft included (`Stage`); anyone else sees
+	 * only their own. A page shorter than `pageSize` is the last one. Runs are kept for 100 days.
+	 *
+	 * @param options - pageNumber (a whole number from 1, default 1), pageSize (a whole number from 1 to 50, default 20)
+	 *
+	 * @example
+	 * const { Data } = await agent.listExecutions({ pageSize: 50 });
+	 * const failed = Data.filter((run) => run.Status === "Failed");
+	 */
+	listExecutions(options?: AgentExecutionListOptions): Promise<AgentExecutionList> {
+		return this._postMessageBounded(
+			LISTENER_CMDS.CUSTOM_AGENT_LIST_EXECUTIONS,
+			{
+				agentId: this.agentId,
+				pageNumber: options?.pageNumber ?? DEFAULT_PAGE_NUMBER,
+				pageSize: options?.pageSize ?? DEFAULT_PAGE_SIZE
+			},
+			{
+				timeoutMs: READ_TIMEOUT_MS,
+				timeoutError: sdkError("AGENT_HOST_TIMEOUT", "The host did not answer the Agent runs request."),
 				sendError: NOT_SENT
 			}
 		).promise;

@@ -15,7 +15,8 @@ const pendingRequestIds = new Set<string>();
 const ENVELOPE_COMMANDS = new Set([
 	LISTENER_CMDS.API,
 	LISTENER_CMDS.CUSTOM_FUNCTION_RUN,
-	LISTENER_CMDS.CUSTOM_FUNCTION_GET_RUN
+	LISTENER_CMDS.CUSTOM_FUNCTION_GET_RUN,
+	LISTENER_CMDS.CUSTOM_AGENT_LIST_EXECUTIONS
 ]);
 
 function processResponse(req: object, resp: object) {

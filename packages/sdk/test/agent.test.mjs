@@ -81,6 +81,38 @@ test("execute sends inputData once and resolves on acceptance", async () => {
 	assert.deepEqual(await pending, { ExecutionId: "Ac1::Ae1", Status: "NotStarted" });
 });
 
+test("listExecutions asks for the first page of 20 by default and resolves with the host's page", async () => {
+	const pending = kf.app.getAgent("AgOne").listExecutions();
+	const sent = lastPosted("CUSTOM_AGENT_LIST_EXECUTIONS");
+	assert.equal(sent.agentId, "AgOne");
+	assert.equal(sent.pageNumber, 1);
+	assert.equal(sent.pageSize, 20);
+	const page = { Data: [{ ExecutionId: "Ac1::Ae2", Status: "Failed" }, { ExecutionId: "Ac1::Ae1", Status: "Completed" }] };
+	reply(sent, page);
+	assert.deepEqual(await pending, page);
+});
+
+test("listExecutions sends the page it is given", async () => {
+	const pending = kf.app.getAgent("AgOne").listExecutions({ pageNumber: 3, pageSize: 50 });
+	const sent = lastPosted("CUSTOM_AGENT_LIST_EXECUTIONS");
+	assert.equal(sent.pageNumber, 3);
+	assert.equal(sent.pageSize, 50);
+	reply(sent, { Data: [] });
+	assert.deepEqual(await pending, { Data: [] });
+});
+
+test("listExecutions rejects with the host's error, and a host that never answers times out", async () => {
+	const refused = kf.app.getAgent("AgOne").listExecutions({ pageSize: 500 });
+	reply(lastPosted("CUSTOM_AGENT_LIST_EXECUTIONS"), { isError: true, error: "Invalid PageSize", errorCode: "KISSFLOW_ERROR_00003" });
+	await assert.rejects(refused, { isError: true, errorCode: "KISSFLOW_ERROR_00003" });
+
+	mock.timers.enable({ apis: ["setTimeout"] });
+	const silent = kf.app.getAgent("AgOne").listExecutions();
+	mock.timers.tick(75_000);
+	await assert.rejects(silent, { errorCode: "AGENT_HOST_TIMEOUT" });
+	reply(lastPosted("CUSTOM_AGENT_LIST_EXECUTIONS"), { Data: [] });
+});
+
 test("a refused call rejects with the host's error and code", async () => {
 	const pending = kf.app.getAgent("AgOne").execute({ inputData: {} });
 	reply(lastPosted("CUSTOM_AGENT_EXECUTE"), { isError: true, error: "Not ready", errorCode: "KISSFLOW_ERROR_20603" });
