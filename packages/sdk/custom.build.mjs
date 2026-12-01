@@ -115,7 +115,14 @@ function transfromTypings(params = {}) {
 
       // Methods of Class
       for (let method of _class.methods) {
-        let methodText = method.text.trim().split("\n\t").join(" ");
+        // These declarations drop class type parameters, so resolve the form-class
+        // parameter of Form/Table/TableForm to its default: Run Script only has a plain Form.
+        let methodText = method.text
+          .trim()
+          .split("\n\t")
+          .join(" ")
+          .replace(/<(?:this|F)>/g, "")
+          .replace(/\):\s*F;/g, "): Form;");
         let staticDeclaration = classMappings[_class.name].staticDeclarations ? "static " : "";
         toWrite += `\t${staticDeclaration}${methodText} \n`;
       }
