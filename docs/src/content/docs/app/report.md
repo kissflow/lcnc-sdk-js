@@ -1,6 +1,8 @@
 ---
 title: Report
 description: Read a flow report's calculated data
+sidebar:
+  order: 91
 ---
 
 A report is a saved view of a flow's data, worked out by Kissflow: a chart's groups and values, or a
