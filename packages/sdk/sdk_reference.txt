@@ -317,6 +317,7 @@ Methods:
 
   listExecutions({ pageNumber?, pageSize? }?) → Promise<{ Data: AgentExecution[] }>
     - The run history, newest first. pageNumber from 1 (default 1); pageSize 1 to 50 (default 20). A page shorter than pageSize is the last one.
+    - It reaches back 10,000 runs: a page starting past that ((pageNumber - 1) × pageSize > 10,000), or a pageSize over 50, is refused with KISSFLOW_ERROR_00060.
     - The app's developers (Admin or Edit) see every person's runs, Draft test runs included (Stage: "Draft"); anyone else sees only their own. Runs are kept for 100 days.
     - Each run has the getExecution fields: ExecutionId, Status, Stage, Output?, Error?, Warnings?, CreatedAt, StartedAt?, CompletedAt?. No inputs and no step-by-step trace.
     - Example:

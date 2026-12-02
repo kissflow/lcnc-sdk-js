@@ -124,6 +124,9 @@ developers (Admin or Edit) see every person's runs, including test runs of the
 Draft (`Stage: "Draft"`); anyone else sees only their own runs. A page shorter
 than `pageSize` is the last one. Runs are kept for 100 days. Each run has the
 fields `getExecution` returns; inputs and a step-by-step trace are not included.
+The list reaches back 10,000 runs: a page that starts past that (`(pageNumber - 1)
+× pageSize` over 10,000) is refused with `KISSFLOW_ERROR_00060`, as is a page
+size over 50.
 
 ##### Parameters
 
