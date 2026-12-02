@@ -1,6 +1,6 @@
 {
   "name": "@kissflow/create-app",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "CLI that scaffolds a Kissflow custom app project.",
   "main": "index.js",
   "bin": {

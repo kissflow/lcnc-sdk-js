@@ -2,7 +2,7 @@
 title: Custom Functions
 description: Run a Custom Function and read its result
 sidebar:
-  order: 5
+  order: 98
 ---
 
 A Custom Function is server-side JavaScript authored inside an application and

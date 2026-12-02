@@ -1,6 +1,8 @@
 ---
 title: Custom Agent
 description: Run an app's Custom Agents and read their results
+sidebar:
+  order: 99
 ---
 
 A Custom Agent is an AI agent that belongs to an app. It takes the inputs you

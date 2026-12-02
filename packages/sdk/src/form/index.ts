@@ -4,7 +4,7 @@ export class Form extends BaseSDK {
     // The Zustand form store's lookup key — internal only, used to route the
     // store-bound commands below. Never expose this as `instanceId`: that
     // name is reserved for the real record id (see below).
-    private storeId: string;
+    protected storeId: string;
     private flowId: string;
     type: string;
     // The real record id and (process-only) activity instance id — what a
@@ -45,6 +45,27 @@ export class Form extends BaseSDK {
             data: args
         });
     }
+    getTable(tableId: string): Table<this> {
+        return new Table(
+            this.storeId,
+            this.flowId,
+            this.instanceId,
+            tableId,
+            this.activityInstanceId,
+            this
+        );
+    }
+}
+
+/**
+ * Form with custom-component-only capabilities.
+ *
+ * Returned by `initForm()` on the custom-component Board/Dataform/Process
+ * accessors. Adds the form-state readers (`getValidationErrors`,
+ * `getFormConfiguration`, `getFieldState`), which are not available on the
+ * base `Form` exposed via `kf.context` in the Low/No-code (Run Script) SDKs.
+ */
+export class CustomComponentForm extends Form {
     getValidationErrors() {
         return this._postMessageAsync(
             LISTENER_CMDS.GET_FORM_VALIDATION_ERRORS,
@@ -66,30 +87,24 @@ export class Form extends BaseSDK {
             instanceId: this.instanceId
         });
     }
-    getTable(tableId: string) {
-        return new Table(
-            this.storeId,
-            this.flowId,
-            this.instanceId,
-            tableId,
-            this.activityInstanceId
-        );
-    }
 }
 
-class Table extends BaseSDK {
+class Table<F extends Form = Form> extends BaseSDK {
     private storeId: string;
     private flowId: string;
     private instanceId: string;
     private tableId: string;
     private activityInstanceId?: string;
+    // The form this table came from, handed on to its rows for getParent().
+    private parent?: F;
 
     constructor(
         storeId: string,
         flowId: string,
         instanceId: string,
         tableId: string,
-        activityInstanceId?: string
+        activityInstanceId?: string,
+        parent?: F
     ) {
         super();
         this.tableId = tableId;
@@ -97,6 +112,7 @@ class Table extends BaseSDK {
         this.flowId = flowId;
         this.instanceId = instanceId;
         this.activityInstanceId = activityInstanceId;
+        this.parent = parent;
     }
 
     // list of obj of rows
@@ -116,7 +132,7 @@ class Table extends BaseSDK {
         });
     }
 
-    getRows(): TableForm[] {
+    getRows(): Promise<TableForm<F>[]> {
         // list of TableForm class
         return this._postMessageAsync(
             LISTENER_CMDS.GET_TABLE_ROWS,
@@ -135,21 +151,23 @@ class Table extends BaseSDK {
                             this.instanceId,
                             this.tableId,
                             row.id,
-                            this.activityInstanceId
+                            this.activityInstanceId,
+                            this.parent
                         )
                 );
             }
         );
     }
 
-    getRow(rowId: string) {
+    getRow(rowId: string): TableForm<F> {
         return new TableForm(
             this.storeId,
             this.flowId,
             this.instanceId,
             this.tableId,
             rowId,
-            this.activityInstanceId
+            this.activityInstanceId,
+            this.parent
         );
     }
 
@@ -190,13 +208,16 @@ class Table extends BaseSDK {
     }
 }
 
-export class TableForm extends BaseSDK {
+export class TableForm<F extends Form = Form> extends BaseSDK {
     private storeId: string;
     private flowId: string;
     private instanceId: string;
     private tableId: string;
     private rowId: string;
     private activityInstanceId?: string;
+    // The form this row's table came from. Absent when the row is the Run Script
+    // context itself (lowcode.ts / nocode.ts), which has no form object to hand on.
+    private parent?: F;
     type: string;
 
     constructor(
@@ -205,7 +226,8 @@ export class TableForm extends BaseSDK {
         instanceId: string,
         tableId: string,
         rowId: string,
-        activityInstanceId?: string
+        activityInstanceId?: string,
+        parent?: F
     ) {
         super();
         this.storeId = storeId;
@@ -215,15 +237,17 @@ export class TableForm extends BaseSDK {
         this.tableId = tableId;
         this.rowId = rowId;
         this.activityInstanceId = activityInstanceId;
+        this.parent = parent;
     }
 
-    getParent() {
+    getParent(): F {
+        if (this.parent) return this.parent;
         return new Form(
             this.storeId,
             this.flowId,
             this.instanceId,
             this.activityInstanceId
-        );
+        ) as F;
     }
 
     toJSON() {
