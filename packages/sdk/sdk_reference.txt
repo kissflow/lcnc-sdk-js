@@ -315,13 +315,21 @@ Methods:
   getExecution(executionId) → Promise<AgentExecution>
     - Returns: { ExecutionId, Status: "Queued" | "NotStarted" | "Running" | "Completed" | "Failed", Output?: { items: [{ outputKey: value }] }, Error?: { Code, Retryable }, CreatedAt, StartedAt?, CompletedAt? }
 
-  listExecutions({ pageNumber?, pageSize? }?) → Promise<{ Data: AgentExecution[] }>
-    - The run history, newest first. pageNumber from 1 (default 1); pageSize 1 to 50 (default 20). A page shorter than pageSize is the last one.
-    - It reaches back 10,000 runs: a page starting past that ((pageNumber - 1) × pageSize > 10,000), or a pageSize over 50, is refused with KISSFLOW_ERROR_00060.
-    - The app's developers (Admin or Edit) see every person's runs, Draft test runs included (Stage: "Draft"); anyone else sees only their own. Runs are kept for 100 days.
-    - Each run has the getExecution fields: ExecutionId, Status, Stage, Output?, Error?, Warnings?, CreatedAt, StartedAt?, CompletedAt?. No inputs and no step-by-step trace.
+  listExecutions({ pageSize?, cursor?, status?, stage?, createdAfter?, createdBefore?, createdBy? }?) → Promise<{ Data: AgentExecution[], NextCursor: string | null, PreviousCursor: string | null }>
+    - The run history, newest first. pageSize 1 to 200 (default 20).
+    - Page with cursors: pass NextCursor back as cursor for older runs, PreviousCursor for newer ones, with the same filters; each is null at its end. A run arriving mid-paging never repeats or hides a row.
+    - Filters (all optional): status (one, or an array: ["Queued", "NotStarted", "Running"] is everything in progress), stage ("Live" = the app's own runs, "Draft" = test runs from the Agent editor; default both), createdAfter (inclusive) / createdBefore (exclusive) as ISO date-times or Dates, createdBy (a user id).
+    - A cursor used with other filters, an unknown status or stage, or a pageSize over 200 is refused with KISSFLOW_ERROR_00060.
+    - The app's developers (Admin or Edit) see every person's runs; anyone else sees only their own (asking for someone else's gives an empty page). Runs are kept for 100 days.
+    - Each run has the getExecution fields plus CreatedBy ({ _id, Name }): ExecutionId, Status, Stage, Output?, Error?, Warnings?, CreatedAt, StartedAt?, CompletedAt?. No inputs and no step-by-step trace.
     - Example:
-        const { Data } = await kf.app.getAgent("AgXXXXXXXXXX").listExecutions({ pageSize: 50 });
+        const page = await kf.app.getAgent("AgXXXXXXXXXX").listExecutions({ status: "Failed", stage: "Live" });
+        const older = page.NextCursor ? await kf.app.getAgent("AgXXXXXXXXXX").listExecutions({ status: "Failed", stage: "Live", cursor: page.NextCursor }) : null;
+
+  countExecutions({ status?, stage?, createdAfter?, createdBefore?, createdBy? }?) → Promise<{ Count: number }>
+    - How many runs the filters match, under the same rules as listExecutions.
+    - Example:
+        const { Count } = await kf.app.getAgent("AgXXXXXXXXXX").countExecutions({ status: "Failed" });
 
   onExecutionComplete(executionId, onComplete, onWatchError?) → () => void
     - onComplete(execution) fires once on Completed OR Failed (check Status); onWatchError({ isError, error, errorCode }) if observation stops (e.g. AGENT_OBSERVATION_STOPPED after ~6 min — read it later with getExecution)
@@ -427,7 +435,8 @@ Methods:
   Application.getAgent      → agentId
   Agent.execute             → { inputData }
   Agent.getExecution        → executionId
-  Agent.listExecutions      → (none; { pageNumber, pageSize } optional)
+  Agent.listExecutions      → (none; { pageSize, cursor, status, stage, createdAfter, createdBefore, createdBy } optional)
+  Agent.countExecutions     → (none; { status, stage, createdAfter, createdBefore, createdBy } optional)
   Agent.onExecutionComplete → executionId, onComplete
   Application.openPage      → pageId
   CustomComponent.watchParams → callback

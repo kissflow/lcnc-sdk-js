@@ -43,7 +43,7 @@
 		{
 			"label": "list custom agent runs",
 			"documentation": "Reads one page of a Custom Agent's runs, newest first",
-			"insertText": "const { Data } = await kf.app.getAgent(\"${1:agentId}\").listExecutions({ pageNumber: ${2:1}, pageSize: ${3:20} });"
+			"insertText": "const { Data, NextCursor } = await kf.app.getAgent(\"${1:agentId}\").listExecutions({ pageSize: ${2:20} });"
 		},
 		{
 			"label": "read report",

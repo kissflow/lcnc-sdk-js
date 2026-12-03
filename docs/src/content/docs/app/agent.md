@@ -120,26 +120,36 @@ const execution = await agent.getExecution(executionId);
 ### List executions
 
 Reads one page of the Agent's runs, newest first: its run history. The app's
-developers (Admin or Edit) see every person's runs, including test runs of the
-Draft (`Stage: "Draft"`); anyone else sees only their own runs. A page shorter
-than `pageSize` is the last one. Runs are kept for 100 days. Each run has the
-fields `getExecution` returns; inputs and a step-by-step trace are not included.
-The list reaches back 10,000 runs: a page that starts past that (`(pageNumber - 1)
-× pageSize` over 10,000) is refused with `KISSFLOW_ERROR_00060`, as is a page
-size over 50.
+developers (Admin or Edit) see every person's runs, including test runs from
+the Agent editor (`Stage: "Draft"`); anyone else sees only their own runs. Runs
+are kept for 100 days. Each run has the fields `getExecution` returns, plus
+`CreatedBy` (who started it); inputs and a step-by-step trace are not included.
+
+Turn pages with the cursors each page returns: pass `NextCursor` back as
+`cursor` for older runs, or `PreviousCursor` for newer ones, with the same
+filters. Each is `null` at its end of the history. A run that arrives while you
+page never repeats or hides a row. A cursor used with other filters, an unknown
+status, or a page size over 200 is refused with `KISSFLOW_ERROR_00060`.
 
 ##### Parameters
 
-| Parameter          | type   | Description                                  |
-| ------------------ | ------ | -------------------------------------------- |
-| options.pageNumber | Number | A whole number from 1. Default 1.            |
-| options.pageSize   | Number | A whole number from 1 to 50. Default 20.     |
+| Parameter             | type             | Description                                                                                     |
+| --------------------- | ---------------- | ----------------------------------------------------------------------------------------------- |
+| options.pageSize      | Number           | A whole number from 1 to 200. Default 20.                                                       |
+| options.cursor        | String           | `NextCursor` or `PreviousCursor` from an earlier page. Leave it out for the newest page.        |
+| options.status        | String \| Array | One status or several: `Queued`, `NotStarted`, `Running`, `Completed`, `Failed`.                |
+| options.stage         | String           | `"Live"` for the app's own runs, `"Draft"` for test runs from the Agent editor. Default: both.  |
+| options.createdAfter  | String \| Date  | Runs created at or after this time (ISO date-time; UTC when no offset is given).                |
+| options.createdBefore | String \| Date  | Runs created before this time.                                                                  |
+| options.createdBy     | String           | The user id of the person who started the run. Anyone but a developer only sees their own runs. |
 
 ##### Syntax
 
 ```js
-const { Data } = await agent.listExecutions({ pageNumber: 1, pageSize: 50 });
-const failed = Data.filter((run) => run.Status === "Failed");
+const page = await agent.listExecutions({ status: "Failed", stage: "Live" });
+const older = page.NextCursor
+  ? await agent.listExecutions({ status: "Failed", stage: "Live", cursor: page.NextCursor })
+  : null;
 ```
 
 ##### Return
@@ -147,10 +157,31 @@ const failed = Data.filter((run) => run.Status === "Failed");
 ```js
 {
   Data: [
-    { ExecutionId: "…", Status: "Failed", Stage: "Live", Error: { Code: "KISSFLOW_ERROR_20608", Retryable: true }, CreatedAt: "…" },
-    { ExecutionId: "…", Status: "Completed", Stage: "Live", Output: { items: [/* … */] }, CreatedAt: "…", CompletedAt: "…" }
-  ]
+    { ExecutionId: "…", Status: "Failed", Stage: "Live", Error: { Code: "KISSFLOW_ERROR_20608", Retryable: true }, CreatedAt: "…", CreatedBy: { _id: "…", Name: "…" } },
+    { ExecutionId: "…", Status: "Failed", Stage: "Live", Error: { Code: "KISSFLOW_ERROR_20608", Retryable: false }, CreatedAt: "…", CreatedBy: { _id: "…", Name: "…" } }
+  ],
+  NextCursor: "…",
+  PreviousCursor: null
 }
+```
+
+### Count executions
+
+Counts the runs the filters match, under the same rules as `listExecutions`:
+the app's developers count every person's runs, anyone else only their own.
+Takes the same filters (`status`, `stage`, `createdAfter`, `createdBefore`,
+`createdBy`), without a page size or cursor.
+
+##### Syntax
+
+```js
+const { Count } = await agent.countExecutions({ status: "Failed", createdAfter: startOfToday });
+```
+
+##### Return
+
+```js
+{ Count: 12 }
 ```
 
 ### On execution complete
