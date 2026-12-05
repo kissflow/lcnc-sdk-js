@@ -81,6 +81,66 @@ test("execute sends inputData once and resolves on acceptance", async () => {
 	assert.deepEqual(await pending, { ExecutionId: "Ac1::Ae1", Status: "NotStarted" });
 });
 
+test("listExecutions asks for the newest page of 20 by default and resolves with the host's page", async () => {
+	const pending = kf.app.getAgent("AgOne").listExecutions();
+	const sent = lastPosted("CUSTOM_AGENT_LIST_EXECUTIONS");
+	assert.equal(sent.agentId, "AgOne");
+	assert.equal(sent.pageSize, 20);
+	assert.equal("cursor" in sent, false);
+	assert.equal("pageNumber" in sent, false);
+	const page = {
+		Data: [{ ExecutionId: "Ac1::Ae2", Status: "Failed" }, { ExecutionId: "Ac1::Ae1", Status: "Completed" }],
+		NextCursor: "older",
+		PreviousCursor: null
+	};
+	reply(sent, page);
+	assert.deepEqual(await pending, page);
+});
+
+test("listExecutions sends the page size, cursor and only the filters it is given", async () => {
+	const after = new Date("2026-12-01T00:00:00Z");
+	const pending = kf.app.getAgent("AgOne").listExecutions({
+		pageSize: 200,
+		cursor: "older",
+		status: ["Queued", "Running"],
+		stage: "Live",
+		createdAfter: after,
+		createdBy: "Us1"
+	});
+	const sent = lastPosted("CUSTOM_AGENT_LIST_EXECUTIONS");
+	assert.equal(sent.pageSize, 200);
+	assert.equal(sent.cursor, "older");
+	assert.deepEqual(sent.status, ["Queued", "Running"]);
+	assert.equal(sent.stage, "Live");
+	assert.equal(sent.createdAfter, after);
+	assert.equal(sent.createdBy, "Us1");
+	assert.equal("createdBefore" in sent, false);
+	reply(sent, { Data: [], NextCursor: null, PreviousCursor: "newer" });
+	assert.deepEqual(await pending, { Data: [], NextCursor: null, PreviousCursor: "newer" });
+});
+
+test("countExecutions sends only the filters and resolves with the whole count envelope", async () => {
+	const pending = kf.app.getAgent("AgOne").countExecutions({ status: "Failed", pageSize: 5 });
+	const sent = lastPosted("CUSTOM_AGENT_COUNT_EXECUTIONS");
+	assert.equal(sent.agentId, "AgOne");
+	assert.equal(sent.status, "Failed");
+	assert.equal("pageSize" in sent, false);
+	reply(sent, { Count: 3 });
+	assert.deepEqual(await pending, { Count: 3 });
+});
+
+test("listExecutions rejects with the host's error, and a host that never answers times out", async () => {
+	const refused = kf.app.getAgent("AgOne").listExecutions({ pageSize: 500 });
+	reply(lastPosted("CUSTOM_AGENT_LIST_EXECUTIONS"), { isError: true, error: "Invalid PageSize", errorCode: "KISSFLOW_ERROR_00003" });
+	await assert.rejects(refused, { isError: true, errorCode: "KISSFLOW_ERROR_00003" });
+
+	mock.timers.enable({ apis: ["setTimeout"] });
+	const silent = kf.app.getAgent("AgOne").listExecutions();
+	mock.timers.tick(75_000);
+	await assert.rejects(silent, { errorCode: "AGENT_HOST_TIMEOUT" });
+	reply(lastPosted("CUSTOM_AGENT_LIST_EXECUTIONS"), { Data: [] });
+});
+
 test("a refused call rejects with the host's error and code", async () => {
 	const pending = kf.app.getAgent("AgOne").execute({ inputData: {} });
 	reply(lastPosted("CUSTOM_AGENT_EXECUTE"), { isError: true, error: "Not ready", errorCode: "KISSFLOW_ERROR_20603" });

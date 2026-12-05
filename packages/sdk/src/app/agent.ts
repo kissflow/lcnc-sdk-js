@@ -5,7 +5,11 @@ import {
 	AgentError,
 	AgentExecuteOptions,
 	AgentExecution,
-	AgentExecutionAccepted
+	AgentExecutionAccepted,
+	AgentExecutionCount,
+	AgentExecutionList,
+	AgentExecutionListOptions,
+	AgentRunFilters
 } from "../types/external";
 
 // A read that the host never answers fails instead of hanging (an older host ignores these commands).
@@ -16,6 +20,8 @@ const WATCH_ACK_TIMEOUT_MS = 60_000;
 // The host stops observing 330 s after registration, after one last read of up to 60 s; this covers a host that
 // stops answering.
 const WATCH_DEADLINE_MS = 420_000;
+// The Agent service's own default, sent explicitly so every host asks for the same page.
+const DEFAULT_PAGE_SIZE = 20;
 
 const TERMINAL_STATUSES = ["Completed", "Failed"];
 
@@ -33,6 +39,15 @@ function notify<T>(callback: ((value: T) => void) | undefined, value: T) {
 }
 
 const NOT_SENT = sdkError("AGENT_REQUEST_NOT_SENT", "The request could not be sent to the host.");
+
+// Only the filters the caller named travel to the host; the host and the platform check their values.
+function runFilters(filters?: AgentRunFilters): AgentRunFilters {
+	const named: AgentRunFilters = {};
+	for (const key of ["status", "stage", "createdAfter", "createdBefore", "createdBy"] as const) {
+		if (filters?.[key] !== undefined) (named as Record<string, unknown>)[key] = filters[key];
+	}
+	return named;
+}
 
 /**
  * A published Custom Agent of the current app.
@@ -75,9 +90,9 @@ export class Agent extends BaseSDK {
 	 * use {@link onExecutionComplete} or {@link getExecution} for the result.
 	 *
 	 * Never retried: if the call fails with `AGENT_EXECUTE_OUTCOME_UNKNOWN`, a run may still have
-	 * started, and app code cannot list runs to find it: tell the user the request may still be in
-	 * progress instead of starting another. `AGENT_EXECUTE_NOT_SENT` means it was not sent (for
-	 * example, the user is offline).
+	 * started: tell the user the request may still be in progress instead of starting another, and
+	 * look for it later with {@link listExecutions}. `AGENT_EXECUTE_NOT_SENT` means it was not sent
+	 * (for example, the user is offline).
 	 *
 	 * @example
 	 * const { ExecutionId } = await agent.execute({ inputData: { request: "Two desks", amount: 54000 } });
@@ -109,6 +124,60 @@ export class Agent extends BaseSDK {
 			{
 				timeoutMs: READ_TIMEOUT_MS,
 				timeoutError: sdkError("AGENT_HOST_TIMEOUT", "The host did not answer the Agent execution request."),
+				sendError: NOT_SENT
+			}
+		).promise;
+	}
+
+	/**
+	 * Read one page of the Agent's runs, newest first: the run history. The App's developers (Admin
+	 * or Edit) see every person's runs, test runs from the Agent editor included (`Stage: "Draft"`);
+	 * anyone else sees only their own. Runs are kept for 100 days.
+	 *
+	 * Turn pages with the cursors a page returns: pass `NextCursor` for older runs or `PreviousCursor`
+	 * for newer ones, with the same filters (a cursor used with other filters is refused). Each is
+	 * `null` at its end. A run that arrives while you page never repeats or hides a row.
+	 *
+	 * @param options - pageSize (a whole number from 1 to 200, default 20), cursor, and the filters:
+	 * status (one or several), stage ("Live" or "Draft"), createdAfter, createdBefore, createdBy
+	 *
+	 * @example
+	 * const failed = await agent.listExecutions({ status: "Failed", stage: "Live" });
+	 * const older = failed.NextCursor
+	 * 	? await agent.listExecutions({ status: "Failed", stage: "Live", cursor: failed.NextCursor })
+	 * 	: null;
+	 */
+	listExecutions(options?: AgentExecutionListOptions): Promise<AgentExecutionList> {
+		return this._postMessageBounded(
+			LISTENER_CMDS.CUSTOM_AGENT_LIST_EXECUTIONS,
+			{
+				agentId: this.agentId,
+				pageSize: options?.pageSize ?? DEFAULT_PAGE_SIZE,
+				...(options?.cursor !== undefined && { cursor: options.cursor }),
+				...runFilters(options)
+			},
+			{
+				timeoutMs: READ_TIMEOUT_MS,
+				timeoutError: sdkError("AGENT_HOST_TIMEOUT", "The host did not answer the Agent runs request."),
+				sendError: NOT_SENT
+			}
+		).promise;
+	}
+
+	/**
+	 * Count the runs the filters match, under the same rules as {@link listExecutions}: the App's
+	 * developers count every person's runs, anyone else only their own.
+	 *
+	 * @example
+	 * const { Count } = await agent.countExecutions({ status: "Failed", createdAfter: startOfToday });
+	 */
+	countExecutions(filters?: AgentRunFilters): Promise<AgentExecutionCount> {
+		return this._postMessageBounded(
+			LISTENER_CMDS.CUSTOM_AGENT_COUNT_EXECUTIONS,
+			{ agentId: this.agentId, ...runFilters(filters) },
+			{
+				timeoutMs: READ_TIMEOUT_MS,
+				timeoutError: sdkError("AGENT_HOST_TIMEOUT", "The host did not answer the Agent run count request."),
 				sendError: NOT_SENT
 			}
 		).promise;
