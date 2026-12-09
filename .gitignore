@@ -28,6 +28,7 @@ coverage
 
 # Compiled binary addons (https://nodejs.org/api/addons.html)
 build/
+!docs/src/content/docs/build/
 dist/
 
 # TypeScript v1 declaration files
