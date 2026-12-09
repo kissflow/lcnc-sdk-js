@@ -132,7 +132,7 @@ page never repeats or hides a row. A cursor used with other filters, an unknown
 status, a repeated status, a `createdAfter` not earlier than `createdBefore`, a
 date without a time, or a page size over 200 is refused with
 `KISSFLOW_ERROR_00060`. Check `NextCursor` before asking for the next page:
-`cursor: null` is refused.
+`cursor: null` is refused before it is sent (`AGENT_INVALID_REQUEST`).
 
 ##### Parameters
 

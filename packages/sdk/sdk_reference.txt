@@ -319,7 +319,7 @@ Methods:
     - The run history, newest first. pageSize 1 to 200 (default 20).
     - Page with cursors: pass NextCursor back as cursor for older runs, PreviousCursor for newer ones, with the same filters; each is null at its end. A run arriving mid-paging never repeats or hides a row.
     - Filters (all optional): status (one, or an array: ["Queued", "NotStarted", "Running"] is everything in progress), stage ("Live" = the app's own runs, "Draft" = test runs from the Agent editor; default both), createdAfter (inclusive) / createdBefore (exclusive) as ISO date-times or Dates (a date alone such as "2026-12-01" is refused), createdBy (a user id).
-    - A cursor used with other filters, an unknown or repeated status, an unknown stage, a createdAfter not earlier than createdBefore, or a pageSize over 200 is refused with KISSFLOW_ERROR_00060. cursor: null is refused: check NextCursor before asking for the next page.
+    - A cursor used with other filters, an unknown or repeated status, an unknown stage, a createdAfter not earlier than createdBefore, or a pageSize over 200 is refused with KISSFLOW_ERROR_00060. cursor: null is refused by the host before it is sent (AGENT_INVALID_REQUEST): check NextCursor before asking for the next page.
     - The app's developers (Admin or Edit) see every person's runs; anyone else sees only their own (asking for someone else's gives an empty page). Runs are kept for 100 days.
     - Each run has the getExecution fields plus CreatedBy ({ _id, Name }): ExecutionId, Status, Stage, Output?, Error?, Warnings?, CreatedAt, StartedAt?, CompletedAt?. No inputs and no step-by-step trace.
     - Example:
