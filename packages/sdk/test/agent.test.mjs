@@ -131,8 +131,8 @@ test("countExecutions sends only the filters and resolves with the whole count e
 
 test("listExecutions rejects with the host's error, and a host that never answers times out", async () => {
 	const refused = kf.app.getAgent("AgOne").listExecutions({ pageSize: 500 });
-	reply(lastPosted("CUSTOM_AGENT_LIST_EXECUTIONS"), { isError: true, error: "Invalid PageSize", errorCode: "KISSFLOW_ERROR_00003" });
-	await assert.rejects(refused, { isError: true, errorCode: "KISSFLOW_ERROR_00003" });
+	reply(lastPosted("CUSTOM_AGENT_LIST_EXECUTIONS"), { isError: true, error: "Invalid PageSize", errorCode: "KISSFLOW_ERROR_00060" });
+	await assert.rejects(refused, { isError: true, errorCode: "KISSFLOW_ERROR_00060" });
 
 	mock.timers.enable({ apis: ["setTimeout"] });
 	const silent = kf.app.getAgent("AgOne").listExecutions();
