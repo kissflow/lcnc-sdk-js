@@ -129,17 +129,20 @@ Turn pages with the cursors each page returns: pass `NextCursor` back as
 `cursor` for older runs, or `PreviousCursor` for newer ones, with the same
 filters. Each is `null` at its end of the history. A run that arrives while you
 page never repeats or hides a row. A cursor used with other filters, an unknown
-status, or a page size over 200 is refused with `KISSFLOW_ERROR_00060`.
+status, a repeated status, a `createdAfter` not earlier than `createdBefore`, a
+date without a time, or a page size over 200 is refused with
+`KISSFLOW_ERROR_00060`. Check `NextCursor` before asking for the next page:
+`cursor: null` is refused.
 
 ##### Parameters
 
 | Parameter             | type             | Description                                                                                     |
 | --------------------- | ---------------- | ----------------------------------------------------------------------------------------------- |
 | options.pageSize      | Number           | A whole number from 1 to 200. Default 20.                                                       |
-| options.cursor        | String           | `NextCursor` or `PreviousCursor` from an earlier page. Leave it out for the newest page.        |
+| options.cursor        | String           | `NextCursor` or `PreviousCursor` from an earlier page. Leave it out (not `null`) for the newest page. |
 | options.status        | String \| Array | One status or several: `Queued`, `NotStarted`, `Running`, `Completed`, `Failed`.                |
 | options.stage         | String           | `"Live"` for the app's own runs, `"Draft"` for test runs from the Agent editor. Default: both.  |
-| options.createdAfter  | String \| Date  | Runs created at or after this time (ISO date-time; UTC when no offset is given).                |
+| options.createdAfter  | String \| Date  | Runs created at or after this time: a Date, or an ISO date-time (UTC when no offset is given). A date alone (`2026-12-01`) is refused. |
 | options.createdBefore | String \| Date  | Runs created before this time.                                                                  |
 | options.createdBy     | String           | The user id of the person who started the run. Anyone but a developer only sees their own runs. |
 
