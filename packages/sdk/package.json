@@ -2,7 +2,7 @@
     "name": "@kissflow/lowcode-client-sdk",
     "version": "1.0.53",
     "description": "JavaScript SDK for developing over the Kissflow lowcode platform",
-    "types": "dist/index.d.ts",
+    "types": "./dist/kfsdk.d.ts",
     "files": [
         "dist/"
     ],
@@ -10,6 +10,7 @@
     "module": "./dist/kfsdk.es.js",
     "exports": {
         ".": {
+            "types": "./dist/kfsdk.d.ts",
             "import": "./dist/kfsdk.es.js",
             "require": "./dist/kfsdk.umd.js"
         },
