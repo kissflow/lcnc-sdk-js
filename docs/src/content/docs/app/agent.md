@@ -88,9 +88,16 @@ const { ExecutionId, Status } = await agent.execute({
 ```
 
 `execute` is never retried. If it fails with `AGENT_EXECUTE_OUTCOME_UNKNOWN`,
-the run may still have started; `AGENT_EXECUTE_NOT_SENT` means it did not. App
-code cannot list runs, so after `AGENT_EXECUTE_OUTCOME_UNKNOWN` tell the user
-the request may still be in progress instead of starting another run.
+the run may still have started; `AGENT_EXECUTE_NOT_SENT` means it did not. After
+`AGENT_EXECUTE_OUTCOME_UNKNOWN`, tell the user the request may still be in
+progress instead of starting another run; it shows up in `listExecutions` once
+the Agent service has it:
+
+```js
+const requestedAt = new Date(); // captured just before execute()
+// …execute() failed with AGENT_EXECUTE_OUTCOME_UNKNOWN: did the run start?
+const { Data } = await agent.listExecutions({ createdBy: kf.user._id, createdAfter: requestedAt, pageSize: 5 });
+```
 
 ### Get execution
 
@@ -111,9 +118,95 @@ const execution = await agent.getExecution(executionId);
 {
   ExecutionId: "…",
   Status: "Completed", // Queued | NotStarted | Running | Completed | Failed
+  Stage: "Live", // Live | Draft (a test run from the Agent editor)
   Output: { items: [{ summary: "Two standing desks for the design team.", needs_review: true }] },
-  CreatedAt: "…", StartedAt: "…", CompletedAt: "…"
+  CreatedAt: "…", StartedAt: "…", CompletedAt: "…",
+  CreatedBy: { _id: "…", Name: "…", Kind: "User" } // who started it; Kind is the kind of account (User for a person)
 }
+```
+
+### List executions
+
+Reads one page of the Agent's runs, newest first: its run history. The app's
+developers (Admin or Edit) see every person's runs, including test runs from
+the Agent editor (`Stage: "Draft"`); anyone else sees only their own runs. Runs
+are kept for 100 days. Each run has the fields `getExecution` returns,
+`Stage` and `CreatedBy` (who started it) included; inputs and a step-by-step
+trace are not.
+
+Turn pages with the cursors each page returns: pass `NextCursor` back as
+`cursor` for older runs, or `PreviousCursor` for newer ones, with the same
+filters. Each is `null` at its end of the history. A run that arrives while you
+page never repeats or hides a row. A cursor used with other filters, an unknown
+status, a repeated status, a `createdAfter` not earlier than `createdBefore`, a
+date without a time, or a page size over 200 is refused with
+`KISSFLOW_ERROR_00060`. Check `NextCursor` before asking for the next page:
+`cursor: null` is refused before it is sent (`AGENT_INVALID_REQUEST`). A cursor
+does not expire, so one saved today still reads on from the same place later,
+though a run older than 100 days is gone by then. On a Kissflow host too old for
+run history, `listExecutions` and `countExecutions` wait 75 seconds and then
+reject with `AGENT_HOST_TIMEOUT`.
+
+##### Parameters
+
+| Parameter             | type             | Description                                                                                     |
+| --------------------- | ---------------- | ----------------------------------------------------------------------------------------------- |
+| options.pageSize      | Number           | A whole number from 1 to 200. Default 20.                                                       |
+| options.cursor        | String           | `NextCursor` or `PreviousCursor` from an earlier page. Leave it out (not `null`) for the newest page. |
+| options.status        | String \| String[] | One status or several: `Queued`, `NotStarted`, `Running`, `Completed`, `Failed`.             |
+| options.stage         | String           | `"Live"` for the app's own runs, `"Draft"` for test runs from the Agent editor. Default: both.  |
+| options.createdAfter  | String \| Date  | Runs created at or after this time: a Date, or an ISO date-time (UTC when no offset is given). A date alone (`2026-12-01`) is refused. |
+| options.createdBefore | String \| Date  | Runs created before this time, in the same form as `createdAfter`. A date alone is refused.    |
+| options.createdBy     | String           | The user id of the person who started the run. Anyone but a developer only sees their own runs; asking for someone else's returns an empty page, not an error. |
+
+##### Syntax
+
+```js
+const filters = { status: "Failed", stage: "Live" };
+let page = await agent.listExecutions(filters);
+const runs = [...page.Data];
+while (page.NextCursor) {
+  page = await agent.listExecutions({ ...filters, cursor: page.NextCursor });
+  runs.push(...page.Data);
+}
+```
+
+##### Return
+
+```js
+{
+  Data: [
+    { ExecutionId: "…", Status: "Failed", Stage: "Live", Error: { Code: "KISSFLOW_ERROR_20608", Retryable: true }, CreatedAt: "…", CreatedBy: { _id: "…", Name: "…", Kind: "User" } },
+    { ExecutionId: "…", Status: "Failed", Stage: "Live", Error: { Code: "KISSFLOW_ERROR_20608", Retryable: false }, CreatedAt: "…", CreatedBy: { _id: "…", Name: "…", Kind: "User" } }
+  ],
+  NextCursor: "…",
+  PreviousCursor: null
+}
+```
+
+### Count executions
+
+Counts the runs the filters match, under the same rules as `listExecutions`:
+the app's developers count every person's runs, anyone else only their own.
+Runs that arrive between a count and the pages you read can make the two differ.
+
+##### Parameters
+
+The same filters as [List executions](#list-executions) (`status`, `stage`,
+`createdAfter`, `createdBefore`, `createdBy`), without `pageSize` or `cursor`.
+
+##### Syntax
+
+```js
+const startOfToday = new Date();
+startOfToday.setHours(0, 0, 0, 0); // midnight where the person is
+const { Count } = await agent.countExecutions({ status: "Failed", createdAfter: startOfToday });
+```
+
+##### Return
+
+```js
+{ Count: 12 }
 ```
 
 ### On execution complete
@@ -150,7 +243,9 @@ There is no `message`: read `error` for the text and `errorCode` to decide what 
 `AGENT_EXECUTE_NOT_SENT`, `AGENT_HOST_UNSUPPORTED`, `AGENT_WATCH_INVALID_EVENT`,
 `AGENT_OBSERVATION_STOPPED`, `AGENT_READ_TIMEOUT` (Kissflow did not answer a read in
 time; try again), `AGENT_OFFLINE` (a read while the user is offline),
-`AGENT_INVALID_REQUEST` (an Agent or run id that is not an id), `AGENT_NOT_IN_APP`
+`AGENT_INVALID_REQUEST` (an Agent or run id that is not an id, or a run-history value
+that cannot be sent), `KISSFLOW_ERROR_00060` (the Agent service refused a run-history
+filter, page size or cursor), `AGENT_NOT_IN_APP`
 (called outside an app), `AGENT_WATCH_ID_IN_USE`, `AGENT_UNEXPECTED_RESPONSE` and
 `AGENT_REQUEST_FAILED` (a network or unclassified failure). Show the `error` text for
 a code you do not handle.
