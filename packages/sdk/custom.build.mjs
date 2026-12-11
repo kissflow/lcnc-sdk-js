@@ -49,7 +49,15 @@ const CLASS_MAPPINGS = {
   },
 };
 
+// index.d.ts is an outFile bundle of ambient `declare module "..."` blocks, which TypeScript
+// will not accept as the package's own module. This entry re-exports the "index" module from it.
+const ENTRY_TYPINGS = `/// <reference path="./index.d.ts" />
+export * from "index";
+export { default } from "index";
+`;
+
 runCommand("vite build", {}, () => {
+  fs.writeFileSync("./dist/kfsdk.d.ts", ENTRY_TYPINGS);
   runCommand("tsc -p tsconfig.default.types.json");
   runCommand(
     "tsc -p lowcode.types.json",
