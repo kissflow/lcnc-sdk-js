@@ -476,7 +476,8 @@ export type AgentExecutionAccepted = {
 export type AgentExecution = {
     ExecutionId: string;
     Status: AgentExecutionStatus;
-    Stage?: string;
+    /** `"Draft"` for a test run from the Agent editor; more stages may be added. */
+    Stage?: "Live" | "Draft" | (string & {});
     /** Present on `Completed`: one row per item, keyed by output `Key`. */
     Output?: { items: Array<Record<string, string | number | boolean>> };
     /** Present on `Failed`. */
@@ -494,7 +495,7 @@ export type AgentExecution = {
  * caller may read is included, test runs from the Agent editor (`Stage: "Draft"`) among them.
  */
 export type AgentRunFilters = {
-    /** One status, or several: `["Queued", "NotStarted", "Running"]` is every run still in progress. */
+    /** One status, or several: `["Queued", "NotStarted", "Running"]` is every run still in progress. An empty list is refused. */
     status?: AgentExecutionStatus | AgentExecutionStatus[];
     /** `"Live"` for the app's own runs only, `"Draft"` for test runs from the Agent editor only. */
     stage?: "Live" | "Draft";

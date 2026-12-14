@@ -141,6 +141,29 @@ test("listExecutions rejects with the host's error, and a host that never answer
 	reply(lastPosted("CUSTOM_AGENT_LIST_EXECUTIONS"), { Data: [] });
 });
 
+test("countExecutions rejects with the host's error, and a host that never answers times out", async () => {
+	const refused = kf.app.getAgent("AgOne").countExecutions({ status: "Unknown" });
+	reply(lastPosted("CUSTOM_AGENT_COUNT_EXECUTIONS"), { isError: true, error: "Invalid Status", errorCode: "KISSFLOW_ERROR_00060" });
+	await assert.rejects(refused, { isError: true, errorCode: "KISSFLOW_ERROR_00060" });
+
+	mock.timers.enable({ apis: ["setTimeout"] });
+	const silent = kf.app.getAgent("AgOne").countExecutions();
+	mock.timers.tick(75_000);
+	await assert.rejects(silent, { errorCode: "AGENT_HOST_TIMEOUT" });
+	reply(lastPosted("CUSTOM_AGENT_COUNT_EXECUTIONS"), { Count: 1 });
+});
+
+test("values the host refuses reach it as given, so the SDK never widens the request", async () => {
+	const invalidDate = new Date("not a date");
+	const pending = kf.app.getAgent("AgOne").listExecutions({ cursor: null, status: [], createdBefore: invalidDate });
+	const sent = lastPosted("CUSTOM_AGENT_LIST_EXECUTIONS");
+	assert.equal(sent.cursor, null);
+	assert.deepEqual(sent.status, []);
+	assert.equal(sent.createdBefore, invalidDate);
+	reply(sent, { isError: true, error: "Invalid run history request", errorCode: "AGENT_INVALID_REQUEST" });
+	await assert.rejects(pending, { isError: true, errorCode: "AGENT_INVALID_REQUEST" });
+});
+
 test("a refused call rejects with the host's error and code", async () => {
 	const pending = kf.app.getAgent("AgOne").execute({ inputData: {} });
 	reply(lastPosted("CUSTOM_AGENT_EXECUTE"), { isError: true, error: "Not ready", errorCode: "KISSFLOW_ERROR_20603" });

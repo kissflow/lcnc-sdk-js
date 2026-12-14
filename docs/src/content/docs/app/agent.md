@@ -140,8 +140,9 @@ filters. Each is `null` at its end of the history. A run that arrives while you
 page never repeats or hides a row. A cursor used with other filters, an unknown
 status, a repeated status, a `createdAfter` not earlier than `createdBefore`, a
 date without a time, or a page size over 200 is refused with
-`KISSFLOW_ERROR_00060`. Check `NextCursor` before asking for the next page:
-`cursor: null` is refused before it is sent (`AGENT_INVALID_REQUEST`). A cursor
+`KISSFLOW_ERROR_00060`. An empty `status` list, an invalid `Date` and
+`cursor: null` are refused before they are sent (`AGENT_INVALID_REQUEST`), so
+check `NextCursor` before asking for the next page. A cursor
 does not expire, so one saved today still reads on from the same place later,
 though a run older than 100 days is gone by then. On a Kissflow host too old for
 run history, `listExecutions` and `countExecutions` wait 75 seconds and then
