@@ -94,10 +94,15 @@ progress instead of starting another run; it shows up in `listExecutions` once
 the Agent service has it:
 
 ```js
-const requestedAt = new Date(); // captured just before execute()
+// A few minutes early, because this device's clock may be ahead of the server's
+const since = new Date(Date.now() - 5 * 60 * 1000); // captured just before execute()
 // …execute() failed with AGENT_EXECUTE_OUTCOME_UNKNOWN: did the run start?
-const { Data } = await agent.listExecutions({ createdBy: kf.user._id, createdAfter: requestedAt, pageSize: 5 });
+const { Data } = await agent.listExecutions({ createdBy: kf.user._id, createdAfter: since, pageSize: 5 });
 ```
+
+The list can include runs you started a little earlier, so check `CreatedAt`. An
+empty list does not prove that the run never started, so don't start another one
+automatically.
 
 ### Get execution
 
@@ -140,9 +145,10 @@ filters. Each is `null` at its end of the history. A run that arrives while you
 page never repeats or hides a row. A cursor used with other filters, an unknown
 status, a repeated status, a `createdAfter` not earlier than `createdBefore`, a
 date without a time, or a page size over 200 is refused with
-`KISSFLOW_ERROR_00060`. An empty `status` list, an invalid `Date` and
-`cursor: null` are refused before they are sent (`AGENT_INVALID_REQUEST`), so
-check `NextCursor` before asking for the next page. A cursor
+`KISSFLOW_ERROR_00060`. An empty `status` list, an invalid `Date`, a
+page size that is not a whole number of at least 1, and `cursor: null` are
+refused before they are sent (`AGENT_INVALID_REQUEST`). Check `NextCursor` before
+asking for the next page. A cursor
 does not expire, so one saved today still reads on from the same place later,
 though a run older than 100 days is gone by then. On a Kissflow host too old for
 run history, `listExecutions` and `countExecutions` wait 75 seconds and then
