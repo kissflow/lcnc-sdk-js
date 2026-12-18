@@ -476,7 +476,8 @@ export type AgentExecutionAccepted = {
 export type AgentExecution = {
     ExecutionId: string;
     Status: AgentExecutionStatus;
-    Stage?: string;
+    /** `"Draft"` for a test run from the Agent editor; more stages may be added. */
+    Stage?: "Live" | "Draft" | (string & {});
     /** Present on `Completed`: one row per item, keyed by output `Key`. */
     Output?: { items: Array<Record<string, string | number | boolean>> };
     /** Present on `Failed`. */
@@ -485,6 +486,47 @@ export type AgentExecution = {
     CreatedAt?: string;
     StartedAt?: string;
     CompletedAt?: string;
+    /** Who started the run. */
+    CreatedBy?: { _id: string; Name?: string; Kind?: string };
+};
+
+/**
+ * What an Agent's run history may be narrowed by. Every filter is optional; with none, every run the
+ * caller may read is included, test runs from the Agent editor (`Stage: "Draft"`) among them.
+ */
+export type AgentRunFilters = {
+    /** One status, or several: `["Queued", "NotStarted", "Running"]` is every run still in progress. An empty list is refused. */
+    status?: AgentExecutionStatus | AgentExecutionStatus[];
+    /** `"Live"` for the app's own runs only, `"Draft"` for test runs from the Agent editor only. */
+    stage?: "Live" | "Draft";
+    /** Runs created at or after this time (an ISO date-time; UTC when no offset is given, or a Date). */
+    createdAfter?: string | Date;
+    /** Runs created before this time (an ISO date-time; UTC when no offset is given, or a Date). */
+    createdBefore?: string | Date;
+    /** The user id of the person who started the run. People who are not the App's developers only ever see their own. */
+    createdBy?: string;
+};
+
+export type AgentExecutionListOptions = AgentRunFilters & {
+    /** A whole number from 1 to 200; default 20. */
+    pageSize?: number;
+    /** `NextCursor` or `PreviousCursor` from an earlier page, with the same filters; leave it out for the newest page. */
+    cursor?: string;
+};
+
+/**
+ * One page of an Agent's runs, newest first. `NextCursor` reads older runs and `PreviousCursor` newer ones; each is
+ * `null` at its end of the history.
+ */
+export type AgentExecutionList = {
+    Data: AgentExecution[];
+    NextCursor: string | null;
+    PreviousCursor: string | null;
+};
+
+/** How many runs the filters match. */
+export type AgentExecutionCount = {
+    Count: number;
 };
 
 /**
