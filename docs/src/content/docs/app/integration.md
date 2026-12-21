@@ -1,0 +1,349 @@
+---
+title: Integrations
+description: See the runs of an app's Integrations and turn an Integration on or off
+sidebar:
+  order: 100
+---
+
+An Integration of an app runs its steps when something happens, such as a
+request being approved or a time of day. These methods let a page of the app
+show whether an Integration is on, show its run history, and turn it on or off.
+
+To write code that runs inside an Integration, see [Integration](/integration/).
+
+### Permissions
+
+Calls run as the signed-in user, and Kissflow checks on every call what that
+person may do with the Integration:
+
+| Permission    | What it lets the person do                                                                                                   |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `ViewRuns`    | List, count and open its runs: when, how long, the status, the record a run was about, each step's name and status, and a plain reason for a failure |
+| `ViewRunData` | Also see what went through a run: the trigger's data, each step's input and output, and the error's own text                  |
+| `TurnOn`      | Turn it on                                                                                                                   |
+| `TurnOff`     | Turn it off                                                                                                                  |
+
+System Admins, the app's Admins and editors, and the Integration's own Admins
+have all four. Anyone else has only what the Integration gives their app roles,
+which is nothing until someone sets it.
+
+`Permissions` in an Integration's state holds the ones the signed-in person has.
+Use it to decide which buttons and columns to show. Hiding a button protects
+nothing by itself: Kissflow refuses a call the person may not make, with
+`KISSFLOW_ERROR_00010`.
+
+### List integrations
+
+Lists the app's Integrations that the signed-in person may do something with.
+`Data` is empty when there are none.
+
+##### Syntax
+
+```js
+const { Data } = await kf.app.listIntegrations();
+```
+
+##### Return
+
+```js
+{
+  Data: [
+    {
+      IntegrationId: "Notify_Finance_A00",
+      Name: "Notify finance",
+      IsActive: true, // false when it is off
+      Permissions: ["ViewRuns", "ViewRunData", "TurnOn", "TurnOff"], // only the ones this person has
+      LastRunAt: "2026-12-21T08:40:17Z" // null if it never ran; left out for a person without ViewRuns
+    }
+  ]
+}
+```
+
+### Get integration
+
+Gets one Integration by its id. Getting it sends no request until you call one
+of its methods.
+
+##### Parameters
+
+| Parameter     | type   | Description                                      |
+| ------------- | ------ | ------------------------------------------------ |
+| integrationId | String | `IntegrationId` from [List integrations](#list-integrations) |
+
+##### Syntax
+
+```js
+const integration = kf.app.getIntegration(integrationId);
+```
+
+### Get state
+
+Reads whether the Integration is on, when it last ran, and what the signed-in
+person may do with it. Someone who may do nothing with it is refused, and so is
+an id that is not an Integration of this app (`KISSFLOW_ERROR_00010`).
+
+##### Syntax
+
+```js
+const { IsActive, Permissions } = await integration.getState();
+```
+
+##### Return
+
+One entry of `Data` from [List integrations](#list-integrations).
+
+### Turn on and turn off
+
+`turnOn` needs the `TurnOn` permission and `turnOff` needs `TurnOff`. Both return
+the Integration's state after the change, and asking for the state it is already
+in changes nothing.
+
+Off stops only **new** runs:
+
+- Runs that already started, wait or are queued go on.
+- Events that arrive while it is off are lost. They are not kept for later.
+- A later deploy of the app does not turn it back on.
+
+Both methods take effect at once and **ask the person nothing**. Confirm with them
+first, and say what off means.
+
+##### Syntax
+
+```js
+const state = await integration.turnOff();
+```
+
+##### Return
+
+```js
+{ IntegrationId: "Notify_Finance_A00", Name: "Notify finance", IsActive: false, Permissions: ["ViewRuns", "TurnOn", "TurnOff"], LastRunAt: "2026-12-21T08:40:17Z" }
+```
+
+A change can take close to a minute, because the Integration's trigger may live in
+an outside service. It is never sent twice. If it fails with
+`INTEGRATION_SWITCH_OUTCOME_UNKNOWN`, the Integration may be on or off, so read its
+state before trying again. `INTEGRATION_SWITCH_NOT_SENT` means that nothing changed.
+
+```js
+// askToConfirm is your page's own dialog
+async function turnOffAfterAsking(integration) {
+  const sure = await askToConfirm(
+    "Turn off this Integration? Runs that already started go on. Anything that happens while it is off is not picked up later.",
+  );
+  if (!sure) return integration.getState();
+  try {
+    return await integration.turnOff();
+  } catch (error) {
+    if (error.errorCode !== "INTEGRATION_SWITCH_OUTCOME_UNKNOWN") throw error;
+    return integration.getState(); // did it happen?
+  }
+}
+```
+
+### List runs
+
+Reads one page of the Integration's runs, newest first: its run history. Needs
+`ViewRuns`, which shows every run of the Integration, whoever or whatever started
+it. Runs are kept for 100 days.
+
+Turn pages with the cursors each page returns: pass `NextCursor` back as
+`cursor` for older runs, or `PreviousCursor` for newer ones, with the same
+filters. Each is `null` at its end of the history. A run that arrives while you
+page never repeats or hides a row. A cursor does not expire, so one saved today
+still reads on from the same place later, though a run older than 100 days is
+gone by then.
+
+A cursor used with other filters, an unknown status, a repeated status, a
+`createdAfter` not earlier than `createdBefore`, a date without a time, or a page
+size over 200 is refused with `KISSFLOW_ERROR_00060`. An empty `status` list, an
+invalid `Date`, a page size that is not a whole number of at least 1, and
+`cursor: null` are refused before they are sent (`INTEGRATION_INVALID_REQUEST`).
+Check `NextCursor` before asking for the next page.
+
+##### Parameters
+
+| Parameter             | type               | Description                                                                                           |
+| --------------------- | ------------------ | ----------------------------------------------------------------------------------------------------- |
+| options.pageSize      | Number             | A whole number from 1 to 200. Default 20.                                                             |
+| options.cursor        | String             | `NextCursor` or `PreviousCursor` from an earlier page. Leave it out (not `null`) for the newest page. |
+| options.status        | String \| String[] | One status or several, from the table below.                                                          |
+| options.createdAfter  | String \| Date     | Runs created at or after this time: a Date, or an ISO date-time (UTC when no offset is given). A date alone (`2026-12-01`) is refused. |
+| options.createdBefore | String \| Date     | Runs created before this time, in the same form as `createdAfter`. A date alone is refused.           |
+
+A run, and each step of it, has one of these statuses. Only `Success`, `Failed`
+and `Skipped` are over. More may be added, so treat any other status as still in
+progress. There is no status for "running": a run keeps the status it had until
+it ends or waits.
+
+| Status                      | Meaning                                                                          |
+| --------------------------- | -------------------------------------------------------------------------------- |
+| `Success`                   | Finished                                                                         |
+| `Failed`                    | Stopped at a step that failed                                                    |
+| `Skipped`                   | Not run, because its condition was not met. Mostly a step's status                |
+| `Queued`, `NotStarted`      | Created, and not over yet                                                        |
+| `Delayed`, `Scheduled`      | Waits in a Delay step; then that wait is over and it goes on                     |
+| `Awaiting`, `Resumed`       | Waits for an answer to come back; then the answer came and it goes on            |
+| `Timeout`                   | The answer it waited for did not come in time                                    |
+| `Paused`                    | Stopped between two steps, to go on later                                        |
+
+##### Syntax
+
+```js
+const filters = { status: ["Failed", "Timeout"] };
+let page = await integration.listRuns(filters);
+const runs = [...page.Data];
+while (page.NextCursor) {
+  page = await integration.listRuns({ ...filters, cursor: page.NextCursor });
+  runs.push(...page.Data);
+}
+```
+
+##### Return
+
+```js
+{
+  Data: [
+    {
+      RunId: "Th…",
+      Status: "Failed",
+      CreatedAt: "2026-12-21T08:40:15Z",
+      StartedAt: "2026-12-21T08:40:16Z",
+      CompletedAt: "2026-12-21T08:40:17Z", // null until the run is over
+      FailedStep: "Send email" // null unless Status is Failed; can be null for a failed run too
+    }
+  ],
+  NextCursor: "…",
+  PreviousCursor: null
+}
+```
+
+### Count runs
+
+Counts the runs the filters match. Needs `ViewRuns`. Runs that arrive between a
+count and the pages you read can make the two differ.
+
+##### Parameters
+
+The same filters as [List runs](#list-runs) (`status`, `createdAfter`,
+`createdBefore`), without `pageSize` or `cursor`.
+
+##### Syntax
+
+```js
+const startOfToday = new Date();
+startOfToday.setHours(0, 0, 0, 0); // midnight where the person is
+const { Count } = await integration.countRuns({ status: "Failed", createdAfter: startOfToday });
+```
+
+##### Return
+
+```js
+{ Count: 42 }
+```
+
+### Get run
+
+Reads one run with what started it, the Kissflow record it was about and its
+steps. Needs `ViewRuns`. A run this Integration does not have is refused with
+`KISSFLOW_ERROR_10288`.
+
+`Input`, `Output` and `Message` are there only for a person who also has
+`ViewRunData`. They can hold anything that went through the run, so think about
+who sees your page before you show them.
+
+##### Parameters
+
+| Parameter | type   | Description                              |
+| --------- | ------ | ---------------------------------------- |
+| runId     | String | `RunId` from [List runs](#list-runs)     |
+
+##### Syntax
+
+```js
+const run = await integration.getRun(runId);
+```
+
+##### Return
+
+```js
+{
+  RunId: "Th…",
+  Status: "Failed",
+  CreatedAt: "2026-12-21T08:40:15Z",
+  StartedAt: "2026-12-21T08:40:16Z",
+  CompletedAt: "2026-12-21T08:40:17Z",
+  FailedStep: "Send email",
+  Trigger: {
+    Name: "Request approved",
+    Status: "Success",
+    Error: null,
+    Output: { … } // only with ViewRunData
+  },
+  Record: { RecordId: "Pk…", Name: "Laptop for Priya" }, // null when the run was not about a Kissflow record
+  Steps: [
+    {
+      StepId: "Action…",
+      ParentStepId: null, // the step this one ran inside, such as a loop
+      Name: "Send email",
+      Type: "Create",
+      Status: "Failed",
+      Iteration: null, // which round of a loop this was
+      StartedAt: "2026-12-21T08:40:16Z",
+      CompletedAt: "2026-12-21T08:40:17Z",
+      Error: { // null when it did not fail
+        Reason: "AccessRefused",
+        HttpStatus: 403, // null when no HTTP status came back
+        Message: "…" // only with ViewRunData
+      },
+      Input: { … }, // only with ViewRunData
+      Output: { … } // only with ViewRunData
+    }
+  ]
+}
+```
+
+`Reason` says why a step or the trigger failed, without repeating what an outside
+service sent. More may be added, so show one you do not know as `Unexpected`.
+
+| Reason               | Meaning                                                                       |
+| -------------------- | ----------------------------------------------------------------------------- |
+| `AccessRefused`      | The other side did not accept the connection or its rights (HTTP 401 or 403)  |
+| `NotFound`           | What the step asked for is not there (404)                                    |
+| `TooManyRequests`    | The other side asked to slow down (429)                                       |
+| `RequestRefused`     | It did not accept the request (any other 4xx)                                 |
+| `ServiceUnavailable` | It failed (5xx)                                                               |
+| `Unexpected`         | Anything else                                                                 |
+
+### Errors
+
+Methods reject with `{ isError: true, error, errorCode }`. There is no `message`:
+read `error` for the text and `errorCode` to decide what to do. Show the `error`
+text for a code you do not handle.
+
+| errorCode                            | Meaning                                                                                       |
+| ------------------------------------ | --------------------------------------------------------------------------------------------- |
+| `KISSFLOW_ERROR_00010`               | The person may not do this, or the app has no such Integration                                |
+| `KISSFLOW_ERROR_00060`               | A filter, page size or cursor was refused                                                     |
+| `KISSFLOW_ERROR_10288`               | The Integration has no such run                                                               |
+| `INTEGRATION_SWITCH_OUTCOME_UNKNOWN` | `turnOn` or `turnOff` was not confirmed. It may have happened, so read the state before trying again |
+| `INTEGRATION_SWITCH_NOT_SENT`        | `turnOn` or `turnOff` was not sent, for example because the user is offline. Nothing changed  |
+| `INTEGRATION_INVALID_REQUEST`        | An id that is not an id, or a run-history value that cannot be sent                           |
+| `INTEGRATION_READ_TIMEOUT`           | Kissflow did not answer a read in time. Try again                                             |
+| `INTEGRATION_OFFLINE`                | A read while the user is offline                                                              |
+| `INTEGRATION_NOT_IN_APP`             | Called outside an app                                                                         |
+| `INTEGRATION_HOST_TIMEOUT`           | The page around your code did not answer a read                                               |
+| `INTEGRATION_REQUEST_NOT_SENT`       | A read could not be handed to the page around your code                                       |
+| `INTEGRATION_UNEXPECTED_RESPONSE`    | Kissflow answered with something that cannot be used                                          |
+| `INTEGRATION_REQUEST_FAILED`         | A network failure, or one with no code of its own                                             |
+
+Other `KISSFLOW_ERROR_…` codes come from Kissflow as they are.
+
+On a Kissflow host too old for these methods, a read waits 75 seconds and then
+rejects with `INTEGRATION_HOST_TIMEOUT`, and `turnOn` and `turnOff` wait 95 seconds
+and then reject with `INTEGRATION_SWITCH_OUTCOME_UNKNOWN`.
+
+Form, field, gallery and table scripts are stopped after one minute, and they and
+page event scripts also stop when the next script starts on the same form,
+component or page. A pending call then ends without an answer, but a `turnOn` or
+`turnOff` that was already sent still happens. Use a custom component or a custom
+page to turn an Integration on or off.
