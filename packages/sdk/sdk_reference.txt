@@ -354,7 +354,7 @@ Permissions (each state's Permissions holds the ones the signed-in person has; K
   - ViewRuns: list, count and open runs: when, how long, status, the record, each step's name and status, a plain failure reason
   - ViewRunData: also the trigger's data, each step's Input and Output, and the error's own Message
   - TurnOn, TurnOff: turn it on, turn it off
-  - System Admins, the app's Admins and editors, and the Integration's own Admins have all four. Anyone else has only what the Integration gives their app roles (nothing by default). A call without the permission rejects with KISSFLOW_ERROR_00010.
+  - The app's Admins and editors and the Integration's own Admins have all four. Anyone else, an account admin included, has only what the Integration gives their app roles (nothing by default). A call without the permission rejects with KISSFLOW_ERROR_00010.
 
 Methods:
 
@@ -391,14 +391,14 @@ Methods:
   getRun(runId) → Promise<IntegrationRunDetail>
     - The run's fields from listRuns, plus:
         Trigger: { Name, Status, Error: Failure | null, Output? }
-        Record: { RecordId, Name } | null   (the Kissflow record the run was about)
+        Record: { RecordId, Name } | null   (the Kissflow record the run was about; Name is its title, which an app can build from any of its fields)
         Steps: [{ StepId, ParentStepId: string | null, Name, Type, Status, Iteration: number | null, StartedAt, CompletedAt, Error: Failure | null, Input?, Output? }]
         Failure: { Reason, HttpStatus: number | null, Message? }
     - Reason: "AccessRefused" (401, 403) | "NotFound" (404) | "TooManyRequests" (429) | "RequestRefused" (other 4xx) | "ServiceUnavailable" (5xx) | "Unexpected"
     - Needs ViewRuns. Input, Output and Message are there only for a person who also has ViewRunData.
-    - A run this Integration does not have rejects with KISSFLOW_ERROR_10288.
+    - A run this Integration does not have rejects with KISSFLOW_ERROR_10288. KISSFLOW_ERROR_10289 = the run is still in the list but its details are gone.
 
-  Errors: methods reject with { isError: true, error, errorCode } (no message). Besides the codes above: INTEGRATION_READ_TIMEOUT, INTEGRATION_OFFLINE, INTEGRATION_NOT_IN_APP, INTEGRATION_UNEXPECTED_RESPONSE, INTEGRATION_REQUEST_FAILED, INTEGRATION_REQUEST_NOT_SENT and INTEGRATION_HOST_TIMEOUT.
+  Errors: methods reject with { isError: true, error, errorCode } (no message). Any read, listIntegrations included, can reject with KISSFLOW_ERROR_30081 = Kissflow did not answer in time: try again. Besides the codes above: INTEGRATION_READ_TIMEOUT, INTEGRATION_OFFLINE, INTEGRATION_NOT_IN_APP, INTEGRATION_UNEXPECTED_RESPONSE, INTEGRATION_REQUEST_FAILED, INTEGRATION_REQUEST_NOT_SENT and INTEGRATION_HOST_TIMEOUT.
   On a Kissflow host too old for these methods, a read waits 75 s, then rejects with INTEGRATION_HOST_TIMEOUT; turnOn and turnOff wait 95 s, then reject with INTEGRATION_SWITCH_OUTCOME_UNKNOWN.
   Form, field, gallery and table scripts are stopped after 1 minute: a turnOn or turnOff they sent still happens, but its answer is lost. Use a custom component or a custom page for it.
 
@@ -433,7 +433,10 @@ Methods:
   getBoard(flowId)       → Board     — flowId (REQUIRED)
   getProcess(flowId)     → Process   — flowId (REQUIRED)
   getAgent(agentId)      → Agent     — agentId (REQUIRED)
-  listIntegrations()     → Promise<{ Data: IntegrationState[] }> — the app's Integrations the signed-in person may do something with; Data is empty when there are none
+  listIntegrations({ pageSize?, pageNumber? }?) → Promise<{ Data: IntegrationState[] }>
+    - The app's Integrations the signed-in person may do something with; Data is empty when there are none.
+    - pageSize is a whole number from 1 to 200 (default 200) and pageNumber a whole number from 1 (default 1). A page shorter than pageSize is the last one.
+    - A pageSize over 200 is refused with KISSFLOW_ERROR_00060; one that is not a whole number of at least 1 is refused before it is sent (INTEGRATION_INVALID_REQUEST), and so is such a pageNumber.
   getIntegration(integrationId) → Integration — integrationId (REQUIRED)
   getReport(flowType, flowId, reportId) → Report — all REQUIRED; flowType: Form | Process | Case
   getVariable(key)       → Promise<any>
@@ -500,6 +503,7 @@ Methods:
   Agent.listExecutions      → (none; { pageSize, cursor, status, stage, createdAfter, createdBefore, createdBy } optional)
   Agent.countExecutions     → (none; { status, stage, createdAfter, createdBefore, createdBy } optional)
   Agent.onExecutionComplete → executionId, onComplete
+  Application.listIntegrations → (none; { pageSize, pageNumber } optional)
   Application.getIntegration → integrationId
   Integration.listRuns      → (none; { pageSize, cursor, status, createdAfter, createdBefore } optional)
   Integration.countRuns     → (none; { status, createdAfter, createdBefore } optional)

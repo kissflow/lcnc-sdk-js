@@ -510,7 +510,7 @@ export type AgentRunFilters = {
 export type AgentExecutionListOptions = AgentRunFilters & {
     /** A whole number from 1 to 200; default 20. */
     pageSize?: number;
-    /** `NextCursor` or `PreviousCursor` from an earlier page, with the same filters; leave it out for the newest page. */
+    /** `NextCursor` or `PreviousCursor` of an earlier page, with the same filters; leave it out for the newest page. */
     cursor?: string;
 };
 
@@ -555,9 +555,9 @@ export type AgentError = {
  *   error's own text.
  * - `TurnOn` and `TurnOff`: turn it on, turn it off.
  *
- * System Admins, the App's Admins and editors, and the Integration's own Admins have all four. Anyone else has only
- * what the Integration gives their App roles, which is nothing until an App Admin or editor sets it. More may be
- * added; ignore one you do not know.
+ * The App's Admins and editors and the Integration's own Admins have all four. Anyone else, an account admin included,
+ * has only what the Integration gives their App roles, which is nothing until an App Admin or editor sets it. More
+ * may be added; ignore one you do not know.
  */
 export type IntegrationPermission = "ViewRuns" | "ViewRunData" | "TurnOn" | "TurnOff" | (string & {});
 
@@ -573,7 +573,17 @@ export type IntegrationState = {
     LastRunAt?: string | null;
 };
 
-/** The app's Integrations that the signed-in person may do something with. */
+export type IntegrationListOptions = {
+    /** A whole number from 1 to 200; default 200. */
+    pageSize?: number;
+    /** A whole number from 1; default 1. */
+    pageNumber?: number;
+};
+
+/**
+ * One page of the app's Integrations that the signed-in person may do something with. A page shorter than `pageSize`
+ * is the last one.
+ */
 export type IntegrationList = {
     Data: IntegrationState[];
 };
@@ -627,7 +637,7 @@ export type IntegrationRunFilters = {
 export type IntegrationRunListOptions = IntegrationRunFilters & {
     /** A whole number from 1 to 200; default 20. */
     pageSize?: number;
-    /** `NextCursor` or `PreviousCursor` from an earlier page, with the same filters; leave it out for the newest page. */
+    /** `NextCursor` or `PreviousCursor` of an earlier page, with the same filters; leave it out for the newest page. */
     cursor?: string;
 };
 
@@ -707,18 +717,21 @@ export type IntegrationRunStep = {
 /** One run with what started it and its steps. */
 export type IntegrationRunDetail = IntegrationRun & {
     Trigger: IntegrationRunTrigger;
-    /** The Kissflow record the run was about; `null` when it was about something else. */
+    /**
+     * The Kissflow record the run was about; `null` when it was about something else. `Name` is the record's title. An
+     * app can build a title from any of the record's fields, so it can show a value from one of them.
+     */
     Record: { RecordId: string; Name: string | null } | null;
     Steps: IntegrationRunStep[];
 };
 
 /**
  * How an Integration call fails: `error` is the message text and `errorCode` either the platform code
- * (`KISSFLOW_ERROR_…`) or an `INTEGRATION_…` code, including `INTEGRATION_HOST_TIMEOUT`,
- * `INTEGRATION_REQUEST_NOT_SENT`, `INTEGRATION_SWITCH_OUTCOME_UNKNOWN` (it may have been turned on or off),
- * `INTEGRATION_SWITCH_NOT_SENT` (nothing changed), and from the host `INTEGRATION_READ_TIMEOUT` and
- * `INTEGRATION_OFFLINE`. The list may grow; fall back to `error` for an unknown code. There is no `message`: read
- * `error` for the text.
+ * (`KISSFLOW_ERROR_…`, such as `KISSFLOW_ERROR_00010`: not allowed, or `KISSFLOW_ERROR_30081`: no answer in time, try
+ * again) or an `INTEGRATION_…` code, including `INTEGRATION_HOST_TIMEOUT`, `INTEGRATION_REQUEST_NOT_SENT`,
+ * `INTEGRATION_SWITCH_OUTCOME_UNKNOWN` (it may have been turned on or off), `INTEGRATION_SWITCH_NOT_SENT` (nothing
+ * changed), and from the host `INTEGRATION_READ_TIMEOUT` and `INTEGRATION_OFFLINE`. The list may grow; fall back to
+ * `error` for an unknown code. There is no `message`: read `error` for the text.
  */
 export type IntegrationError = {
     isError: true;

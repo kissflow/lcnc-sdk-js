@@ -85,7 +85,10 @@ const RUN_DETAIL = {
 };
 
 const READS = [
-	["listIntegrations", "INTEGRATION_LIST", () => kf.app.listIntegrations(), {}, { Data: [STATE] }],
+	[
+		"listIntegrations", "INTEGRATION_LIST", () => kf.app.listIntegrations(),
+		{ pageSize: 200, pageNumber: 1 }, { Data: [STATE] }
+	],
 	["getState", "INTEGRATION_GET_STATE", () => integration.getState(), { integrationId: INTEGRATION_ID }, STATE],
 	[
 		"listRuns", "INTEGRATION_LIST_RUNS", () => integration.listRuns(),
@@ -154,6 +157,40 @@ test("fields Kissflow adds later reach the caller", async () => {
 	const pending = integration.getState();
 	reply(posted[0], state);
 	assert.deepEqual(await pending, state);
+});
+
+test("listIntegrations sends the page it is given, and nothing else", async () => {
+	const pending = kf.app.listIntegrations({ pageSize: 50, pageNumber: 3, status: "On" });
+	const { _id, ...sent } = posted[0];
+	assert.deepEqual(sent, { command: "INTEGRATION_LIST", pageSize: 50, pageNumber: 3 });
+	reply(posted[0], { Data: [] });
+	assert.deepEqual(await pending, { Data: [] });
+
+	const partial = kf.app.listIntegrations({ pageNumber: 2 });
+	assert.equal(posted[1].pageSize, 200);
+	assert.equal(posted[1].pageNumber, 2);
+	reply(posted[1], { Data: [STATE] });
+	assert.deepEqual(await partial, { Data: [STATE] });
+});
+
+test("a page the host refuses reaches it as given", async () => {
+	const refused = { isError: true, error: "Invalid page size or page number", errorCode: "INTEGRATION_INVALID_REQUEST" };
+	const pending = kf.app.listIntegrations({ pageSize: 0, pageNumber: 1.5 });
+	assert.equal(posted[0].pageSize, 0);
+	assert.equal(posted[0].pageNumber, 1.5);
+	reply(posted[0], refused);
+	await assert.rejects(pending, refused);
+});
+
+test("a run whose details are gone, and a read Kissflow did not answer in time, keep their codes", async () => {
+	for (const errorCode of ["KISSFLOW_ERROR_10289", "KISSFLOW_ERROR_30081"]) {
+		posted.length = 0;
+		const refused = { isError: true, error: "Not available", errorCode };
+		const pending = integration.getRun("Th1");
+		reply(posted[0], refused);
+		await assert.rejects(pending, refused);
+		assert.equal(posted.length, 1);
+	}
 });
 
 test("listRuns sends the page size, cursor and only the filters it is given", async () => {

@@ -23,9 +23,9 @@ person may do with the Integration:
 | `TurnOn`      | Turn it on                                                                                                                   |
 | `TurnOff`     | Turn it off                                                                                                                  |
 
-System Admins, the app's Admins and editors, and the Integration's own Admins
-have all four. Anyone else has only what the Integration gives their app roles,
-which is nothing until someone sets it.
+The app's Admins and editors and the Integration's own Admins have all four.
+Anyone else, an account admin included, has only what the Integration gives
+their app roles, which is nothing until someone sets it.
 
 `Permissions` in an Integration's state holds the ones the signed-in person has.
 Use it to decide which buttons and columns to show. Hiding a button protects
@@ -37,10 +37,35 @@ nothing by itself: Kissflow refuses a call the person may not make, with
 Lists the app's Integrations that the signed-in person may do something with.
 `Data` is empty when there are none.
 
+One call returns up to 200. For more, ask for the next page number until a page
+is shorter than `pageSize`: that one is the last. A page size over 200 is refused with `KISSFLOW_ERROR_00060`. A
+page size or page number that is not a whole number of at least 1 is refused
+before it is sent (`INTEGRATION_INVALID_REQUEST`).
+
+##### Parameters
+
+| Parameter          | type   | Description                                |
+| ------------------ | ------ | ------------------------------------------ |
+| options.pageSize   | Number | A whole number from 1 to 200. Default 200. |
+| options.pageNumber | Number | A whole number from 1. Default 1.          |
+
 ##### Syntax
 
 ```js
 const { Data } = await kf.app.listIntegrations();
+```
+
+```js
+// Every Integration, however many the app has
+const pageSize = 200;
+const integrations = [];
+let pageNumber = 1;
+let page;
+do {
+  page = await kf.app.listIntegrations({ pageSize, pageNumber });
+  integrations.push(...page.Data);
+  pageNumber += 1;
+} while (page.Data.length === pageSize);
 ```
 
 ##### Return
@@ -245,7 +270,11 @@ const { Count } = await integration.countRuns({ status: "Failed", createdAfter: 
 
 Reads one run with what started it, the Kissflow record it was about and its
 steps. Needs `ViewRuns`. A run this Integration does not have is refused with
-`KISSFLOW_ERROR_10288`.
+`KISSFLOW_ERROR_10288`. `KISSFLOW_ERROR_10289` means that the run is still in the
+list but its details are gone, so show what the list says about it.
+
+`Record.Name` is the record's title. An app can build a title from any of the
+record's fields, so everyone with `ViewRuns` can see a value the title shows.
 
 `Input`, `Output` and `Message` are there only for a person who also has
 `ViewRunData`. They can hold anything that went through the run, so think about
@@ -325,10 +354,12 @@ text for a code you do not handle.
 | `KISSFLOW_ERROR_00010`               | The person may not do this, or the app has no such Integration                                |
 | `KISSFLOW_ERROR_00060`               | A filter, page size or cursor was refused                                                     |
 | `KISSFLOW_ERROR_10288`               | The Integration has no such run                                                               |
+| `KISSFLOW_ERROR_10289`               | The run is still in the list, but its details are gone                                        |
+| `KISSFLOW_ERROR_30081`               | Kissflow did not answer a read in time. Any read can fail with it. Try again                  |
 | `INTEGRATION_SWITCH_OUTCOME_UNKNOWN` | `turnOn` or `turnOff` was not confirmed. It may have happened, so read the state before trying again |
 | `INTEGRATION_SWITCH_NOT_SENT`        | `turnOn` or `turnOff` was not sent, for example because the user is offline. Nothing changed  |
 | `INTEGRATION_INVALID_REQUEST`        | An id that is not an id, or a run-history value that cannot be sent                           |
-| `INTEGRATION_READ_TIMEOUT`           | Kissflow did not answer a read in time. Try again                                             |
+| `INTEGRATION_READ_TIMEOUT`           | No answer to a read reached the page in time. Try again                                       |
 | `INTEGRATION_OFFLINE`                | A read while the user is offline                                                              |
 | `INTEGRATION_NOT_IN_APP`             | Called outside an app                                                                         |
 | `INTEGRATION_HOST_TIMEOUT`           | The page around your code did not answer a read                                               |

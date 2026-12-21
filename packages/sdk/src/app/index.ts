@@ -7,6 +7,7 @@ import { Page } from "./page";
 import { AppContext } from "../types/internal";
 import {
 	IntegrationList,
+	IntegrationListOptions,
 	rolesObject,
 	ReportFlowType,
 	RunEnvelope,
@@ -19,7 +20,7 @@ import { Dataform, CustomComponentDataform } from "../dataform";
 import { Board, CustomComponentBoard } from "../board";
 import { Process, CustomComponentProcess } from "../process";
 import { Agent } from "./agent";
-import { Integration, readOptions } from "./integration";
+import { Integration, LIST_PAGE_NUMBER, LIST_PAGE_SIZE, readOptions } from "./integration";
 import { Report } from "./report";
 
 // A read the host never answers fails instead of hanging (an older host ignores these commands).
@@ -265,12 +266,25 @@ export class Application extends BaseSDK {
 	 * List this app's Integrations that the signed-in person may do something with: whether each is on,
 	 * when it last ran, and what they may do with it. `Data` is empty when there are none.
 	 *
+	 * One call returns up to 200. A page shorter than `pageSize` is the last one.
+	 * `KISSFLOW_ERROR_30081` means that Kissflow did not answer in time: try again.
+	 *
+	 * @param options - pageSize (a whole number from 1 to 200, default 200) and pageNumber (from 1,
+	 * default 1)
+	 *
 	 * @example
 	 * const { Data } = await kf.app.listIntegrations();
 	 * const off = Data.filter((integration) => !integration.IsActive);
 	 */
-	listIntegrations(): Promise<IntegrationList> {
-		return this._postMessageBounded(LISTENER_CMDS.INTEGRATION_LIST, {}, readOptions("Integrations")).promise;
+	listIntegrations(options?: IntegrationListOptions): Promise<IntegrationList> {
+		return this._postMessageBounded(
+			LISTENER_CMDS.INTEGRATION_LIST,
+			{
+				pageSize: options?.pageSize ?? LIST_PAGE_SIZE,
+				pageNumber: options?.pageNumber ?? LIST_PAGE_NUMBER
+			},
+			readOptions("Integrations")
+		).promise;
 	}
 
 	/**

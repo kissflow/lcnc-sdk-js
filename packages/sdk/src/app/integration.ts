@@ -14,8 +14,10 @@ import {
 const READ_TIMEOUT_MS = 75_000;
 // Turning an Integration on or off can mean a call to an outside service; the host waits up to 80 s for it.
 const SWITCH_TIMEOUT_MS = 95_000;
-// The run history's own default, sent explicitly so every host asks for the same page.
+// The services' own defaults, sent explicitly so every host asks for the same page.
 const DEFAULT_PAGE_SIZE = 20;
+export const LIST_PAGE_SIZE = 200;
+export const LIST_PAGE_NUMBER = 1;
 
 function sdkError(errorCode: string, error: string): IntegrationError {
 	return { isError: true, error, errorCode };
@@ -66,6 +68,7 @@ export class Integration extends BaseSDK {
 	/**
 	 * Read whether the Integration is on, when it last ran, and what the signed-in person may do with
 	 * it. Someone who may do nothing with it is refused (`KISSFLOW_ERROR_00010`).
+	 * `KISSFLOW_ERROR_30081` means that Kissflow did not answer in time: try again.
 	 *
 	 * @example
 	 * const { IsActive, Permissions } = await kf.app.getIntegration("Notify_Finance_A00").getState();
@@ -86,6 +89,7 @@ export class Integration extends BaseSDK {
 	 * Turn pages with the cursors a page returns: pass `NextCursor` for older runs or `PreviousCursor`
 	 * for newer ones, with the same filters (a cursor used with other filters is refused). Each is
 	 * `null` at its end. A run that arrives while you page never repeats or hides a row.
+	 * `KISSFLOW_ERROR_30081` means that Kissflow did not answer in time: try again.
 	 *
 	 * @param options - pageSize (a whole number from 1 to 200, default 20), cursor, and the filters:
 	 * status (one or several), createdAfter, createdBefore
@@ -111,6 +115,7 @@ export class Integration extends BaseSDK {
 
 	/**
 	 * Count the runs the filters match. Needs `ViewRuns`, like {@link listRuns}.
+	 * `KISSFLOW_ERROR_30081` means that Kissflow did not answer in time: try again.
 	 *
 	 * @example
 	 * const { Count } = await integration.countRuns({ status: "Failed", createdAfter: startOfToday });
@@ -127,6 +132,10 @@ export class Integration extends BaseSDK {
 	 * Read one run with what started it, the record it was about and its steps. Needs `ViewRuns`. The
 	 * data that went through the run (`Input`, `Output` and the error's `Message`) is there only for
 	 * someone who also has `ViewRunData`.
+	 *
+	 * `KISSFLOW_ERROR_10288` means that the Integration has no such run, and `KISSFLOW_ERROR_10289` that
+	 * the run is still in the list but its details are gone. `KISSFLOW_ERROR_30081` means that Kissflow
+	 * did not answer in time: try again.
 	 *
 	 * @example
 	 * const run = await integration.getRun(runId);
