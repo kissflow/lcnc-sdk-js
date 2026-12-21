@@ -5,13 +5,21 @@ import { CreateProxy } from "../core/proxy";
 import { Page } from "./page";
 
 import { AppContext } from "../types/internal";
-import { rolesObject, ReportFlowType, RunEnvelope, RunStatus, RunWatchError } from "../types/external";
+import {
+	IntegrationList,
+	rolesObject,
+	ReportFlowType,
+	RunEnvelope,
+	RunStatus,
+	RunWatchError
+} from "../types/external";
 
 import { DecisionTable } from "./decisiontable";
 import { Dataform, CustomComponentDataform } from "../dataform";
 import { Board, CustomComponentBoard } from "../board";
 import { Process, CustomComponentProcess } from "../process";
 import { Agent } from "./agent";
+import { Integration, readOptions } from "./integration";
 import { Report } from "./report";
 
 // A read the host never answers fails instead of hanging (an older host ignores these commands).
@@ -254,6 +262,30 @@ export class Application extends BaseSDK {
 	}
 
 	/**
+	 * List this app's Integrations that the signed-in person may do something with: whether each is on,
+	 * when it last ran, and what they may do with it. `Data` is empty when there are none.
+	 *
+	 * @example
+	 * const { Data } = await kf.app.listIntegrations();
+	 * const off = Data.filter((integration) => !integration.IsActive);
+	 */
+	listIntegrations(): Promise<IntegrationList> {
+		return this._postMessageBounded(LISTENER_CMDS.INTEGRATION_LIST, {}, readOptions("Integrations")).promise;
+	}
+
+	/**
+	 * Get an Integration of this app by its id: its run history, and turning it on or off. The handle
+	 * sends no request until you call one of its methods; see {@link Integration}.
+	 *
+	 * @example
+	 * const integration = kf.app.getIntegration("Notify_Finance_A00");
+	 * const { Data } = await integration.listRuns({ status: "Failed" });
+	 */
+	getIntegration(integrationId: string): Integration {
+		return new Integration(integrationId);
+	}
+
+	/**
 	 * Get a flow report of this app: one call returns the report's calculated data instead of every record.
 	 *
 	 * @example
@@ -368,6 +400,7 @@ class AppVariable extends BaseSDK {
 
 export * from "./component";
 export { Agent };
+export { Integration };
 export { Report };
 export { Page };
 export * from "./popup";
