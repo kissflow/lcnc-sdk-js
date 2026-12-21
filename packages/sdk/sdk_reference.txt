@@ -349,6 +349,7 @@ Methods:
 Description: An Integration of the current app: whether it is on, its run history, and turning it on or off. Runs as the signed-in user.
 Instantiation: const integration = kf.app.getIntegration("IntegrationId");   (no request until a method is called)
 To list the app's Integrations: kf.app.listIntegrations() (see Application).
+Source of truth: docs/src/content/docs/app/integration.md. Change that page first, then this summary of it.
 
 Permissions (each state's Permissions holds the ones the signed-in person has; Kissflow checks them on every call):
   - ViewRuns: list, count and open runs: when, how long, status, the record, each step's name and status, a plain failure reason
@@ -367,6 +368,8 @@ Methods:
     - Resolves with the state after the change. Takes effect at once and asks the person nothing: confirm with them first in your own dialog.
     - Off stops only new runs: runs that already started, wait or are queued go on. Events while it is off are lost. A later deploy does not turn it back on.
     - Never retried, and can take close to a minute. INTEGRATION_SWITCH_OUTCOME_UNKNOWN = it may have happened: call getState() before trying again. INTEGRATION_SWITCH_NOT_SENT = nothing changed.
+    - KISSFLOW_ERROR_44029 = another change of it is still under way: wait, then call getState(). KISSFLOW_ERROR_04445 = it could not be switched, and only a person with ViewRunData gets the reason.
+    - Not from form, field, gallery or table scripts: those are stopped after 1 minute, so the host refuses it (INTEGRATION_SWITCH_NOT_SENT). Use a custom component or a custom page.
     - Example:
         if (await askToConfirm("Turn off this Integration? Anything that happens while it is off is not picked up later.")) {
           const { IsActive } = await kf.app.getIntegration("Notify_Finance_A00").turnOff();
@@ -374,11 +377,12 @@ Methods:
 
   listRuns({ pageSize?, cursor?, status?, createdAfter?, createdBefore? }?) → Promise<{ Data: IntegrationRun[], NextCursor: string | null, PreviousCursor: string | null }>
     - The run history, newest first. Needs ViewRuns, which shows every run of the Integration. Runs are kept for 100 days. pageSize 1 to 200 (default 20).
-    - Each run: { RunId, Status, CreatedAt, StartedAt: string | null, CompletedAt: string | null, FailedStep: string | null }. CompletedAt is null until the run is over. FailedStep is the failed step's name: null unless Failed, and it can be null then too.
+    - Each run: { RunId, Status, CreatedAt, StartedAt: string | null, CompletedAt: string | null, FailedStep: string | null }. CompletedAt is null until the run is over. FailedStep is the failed step's name: null unless Failed, and it can be null then too. For a step inside a loop or branch, listRuns names the loop or branch and getRun the step itself.
     - Status: "Queued" | "NotStarted" | "Scheduled" | "Delayed" | "Awaiting" | "Resumed" | "Paused" | "Success" | "Skipped" | "Failed" | "Timeout". Only Success, Failed and Skipped are over; treat any other as still in progress. There is no "Running".
     - Page with cursors: pass NextCursor back as cursor for older runs, PreviousCursor for newer ones, with the same filters; each is null at its end. A run arriving mid-paging never repeats or hides a row. A cursor does not expire.
     - Filters (all optional): status (one, or an array), createdAfter (inclusive) / createdBefore (exclusive) as ISO date-times or Dates (a date alone such as "2026-12-01" is refused).
     - A cursor used with other filters, an unknown or repeated status, a createdAfter not earlier than createdBefore, or a pageSize over 200 is refused with KISSFLOW_ERROR_00060. An empty status array, an invalid Date, a pageSize that is not a whole number of at least 1, and cursor: null are refused by the host before they are sent (INTEGRATION_INVALID_REQUEST): check NextCursor before asking for the next page.
+    - KISSFLOW_ERROR_10290 = the Integration has too many runs to look through for these filters (a status that few runs have is looked for in all of them): add createdAfter. countRuns can reject with it too.
     - Example:
         const page = await kf.app.getIntegration("Notify_Finance_A00").listRuns({ status: "Failed" });
         const older = page.NextCursor ? await kf.app.getIntegration("Notify_Finance_A00").listRuns({ status: "Failed", cursor: page.NextCursor }) : null;
@@ -400,7 +404,6 @@ Methods:
 
   Errors: methods reject with { isError: true, error, errorCode } (no message). Any read, listIntegrations included, can reject with KISSFLOW_ERROR_30081 = Kissflow did not answer in time: try again. Besides the codes above: INTEGRATION_READ_TIMEOUT, INTEGRATION_OFFLINE, INTEGRATION_NOT_IN_APP, INTEGRATION_UNEXPECTED_RESPONSE, INTEGRATION_REQUEST_FAILED, INTEGRATION_REQUEST_NOT_SENT and INTEGRATION_HOST_TIMEOUT.
   On a Kissflow host too old for these methods, a read waits 75 s, then rejects with INTEGRATION_HOST_TIMEOUT; turnOn and turnOff wait 95 s, then reject with INTEGRATION_SWITCH_OUTCOME_UNKNOWN.
-  Form, field, gallery and table scripts are stopped after 1 minute: a turnOn or turnOff they sent still happens, but its answer is lost. Use a custom component or a custom page for it.
 
 --- Class: Report ---
 Description: A flow report of the current app (Form, Process or Case flow; Datasets and lists have no reports). One call returns the report's calculated data instead of every record.
@@ -436,7 +439,7 @@ Methods:
   listIntegrations({ pageSize?, pageNumber? }?) → Promise<{ Data: IntegrationState[] }>
     - The app's Integrations the signed-in person may do something with; Data is empty when there are none.
     - pageSize is a whole number from 1 to 200 (default 200) and pageNumber a whole number from 1 (default 1). A page shorter than pageSize is the last one.
-    - A pageSize over 200 is refused with KISSFLOW_ERROR_00060; one that is not a whole number of at least 1 is refused before it is sent (INTEGRATION_INVALID_REQUEST), and so is such a pageNumber.
+    - A pageSize over 200 is refused with KISSFLOW_ERROR_00060; one that is not a whole number of at least 1 is refused by the host before it is sent (INTEGRATION_INVALID_REQUEST), and so is such a pageNumber.
   getIntegration(integrationId) → Integration — integrationId (REQUIRED)
   getReport(flowType, flowId, reportId) → Report — all REQUIRED; flowType: Form | Process | Case
   getVariable(key)       → Promise<any>

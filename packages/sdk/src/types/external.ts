@@ -620,7 +620,10 @@ export type IntegrationRun = {
     StartedAt: string | null;
     /** `null` until the run is over: `Success`, `Failed` or `Skipped`. */
     CompletedAt: string | null;
-    /** The name of the step that failed. `null` unless the run is `Failed`, and it can be `null` then too. */
+    /**
+     * The name of the step that failed. `null` unless the run is `Failed`, and it can be `null` then too. For a step
+     * inside a loop or a branch, `listRuns` names the loop or branch and `getRun` the step itself.
+     */
     FailedStep: string | null;
 };
 

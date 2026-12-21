@@ -1,5 +1,5 @@
 ---
-title: Integrations
+title: Integration runs and switches
 description: See the runs of an app's Integrations and turn an Integration on or off
 sidebar:
   order: 100
@@ -10,6 +10,27 @@ request being approved or a time of day. These methods let a page of the app
 show whether an Integration is on, show its run history, and turn it on or off.
 
 To write code that runs inside an Integration, see [Integration](/integration/).
+
+### How a call travels
+
+```
+Your code  ->  the Kissflow page around it  ->  Kissflow
+```
+
+Your code asks the Kissflow page it runs in, and that page asks Kissflow. Each of
+the three stops waiting at its own time, so the code of an error tells you where
+a read got stuck:
+
+| Who stopped waiting         | After | `errorCode`                                                  |
+| --------------------------- | ----- | ------------------------------------------------------------ |
+| Your code                   | 75 s  | `INTEGRATION_HOST_TIMEOUT`: the page around it never answered |
+| The page around it          | 60 s  | `INTEGRATION_READ_TIMEOUT`: Kissflow never answered the page  |
+| Kissflow                    | 30 s  | `KISSFLOW_ERROR_30081`: one of its own services was too slow  |
+
+The page around your code also refuses a value that cannot be right, before it
+reaches Kissflow (`INTEGRATION_INVALID_REQUEST`). The SDK passes values on as you
+give them, so a mistake is refused instead of quietly showing more runs than you
+asked for.
 
 ### Permissions
 
@@ -38,9 +59,13 @@ Lists the app's Integrations that the signed-in person may do something with.
 `Data` is empty when there are none.
 
 One call returns up to 200. For more, ask for the next page number until a page
-is shorter than `pageSize`: that one is the last. A page size over 200 is refused with `KISSFLOW_ERROR_00060`. A
-page size or page number that is not a whole number of at least 1 is refused
-before it is sent (`INTEGRATION_INVALID_REQUEST`).
+is shorter than `pageSize`: that one is the last. An app has few Integrations, so
+page numbers are enough here; its [runs](#list-runs) keep arriving, so those are
+paged by cursor.
+
+- A page size over 200 is refused with `KISSFLOW_ERROR_00060`.
+- A page size or page number that is not a whole number of at least 1 is refused
+  with `INTEGRATION_INVALID_REQUEST`.
 
 ##### Parameters
 
@@ -149,6 +174,13 @@ an outside service. It is never sent twice. If it fails with
 `INTEGRATION_SWITCH_OUTCOME_UNKNOWN`, the Integration may be on or off, so read its
 state before trying again. `INTEGRATION_SWITCH_NOT_SENT` means that nothing changed.
 
+While one change is under way, another is refused with `KISSFLOW_ERROR_44029`, and
+the state is still the old one. Wait a little, then read the state again.
+
+Form, field, gallery and table scripts cannot turn an Integration on or off
+(`INTEGRATION_SWITCH_NOT_SENT`): they are stopped after one minute, which can be
+before the answer comes. Use a custom page or a custom component.
+
 ```js
 // askToConfirm is your page's own dialog
 async function turnOffAfterAsking(integration) {
@@ -178,12 +210,25 @@ page never repeats or hides a row. A cursor does not expire, so one saved today
 still reads on from the same place later, though a run older than 100 days is
 gone by then.
 
-A cursor used with other filters, an unknown status, a repeated status, a
-`createdAfter` not earlier than `createdBefore`, a date without a time, or a page
-size over 200 is refused with `KISSFLOW_ERROR_00060`. An empty `status` list, an
-invalid `Date`, a page size that is not a whole number of at least 1, and
-`cursor: null` are refused before they are sent (`INTEGRATION_INVALID_REQUEST`).
-Check `NextCursor` before asking for the next page.
+Check `NextCursor` before asking for the next page: `cursor: null` is refused, so a
+loop cannot start over from the newest page by mistake.
+
+Refused by Kissflow (`KISSFLOW_ERROR_00060`):
+
+- a cursor used with other filters
+- an unknown status, or one named twice
+- a `createdAfter` that is not earlier than `createdBefore`, or a date without a time
+- a page size over 200
+
+Refused by the page around your code (`INTEGRATION_INVALID_REQUEST`):
+
+- an empty `status` list, or an invalid `Date`
+- `cursor: null`
+- a page size that is not a whole number of at least 1
+
+A status that few runs have is looked for in all of them. When an Integration has
+very many runs, that can take too long (`KISSFLOW_ERROR_10290`): add a
+`createdAfter`.
 
 ##### Parameters
 
@@ -234,7 +279,9 @@ while (page.NextCursor) {
       CreatedAt: "2026-12-21T08:40:15Z",
       StartedAt: "2026-12-21T08:40:16Z",
       CompletedAt: "2026-12-21T08:40:17Z", // null until the run is over
-      FailedStep: "Send email" // null unless Status is Failed; can be null for a failed run too
+      // null unless Status is Failed, and it can be null then too. For a step inside a
+      // loop or a branch this names the loop or branch; getRun names the step itself.
+      FailedStep: "Send email"
     }
   ],
   NextCursor: "…",
@@ -301,7 +348,7 @@ const run = await integration.getRun(runId);
   CreatedAt: "2026-12-21T08:40:15Z",
   StartedAt: "2026-12-21T08:40:16Z",
   CompletedAt: "2026-12-21T08:40:17Z",
-  FailedStep: "Send email",
+  FailedStep: "Send email", // the step itself, also inside a loop or a branch
   Trigger: {
     Name: "Request approved",
     Status: "Success",
@@ -343,38 +390,118 @@ service sent. More may be added, so show one you do not know as `Unexpected`.
 | `ServiceUnavailable` | It failed (5xx)                                                               |
 | `Unexpected`         | Anything else                                                                 |
 
+### Example: a run-history panel
+
+Lists the app's Integrations, shows the failed runs of one, opens a run, and
+turns an Integration off. `showList`, `showRuns`, `showRun`, `showNotice` and
+`askToConfirm` are your page's own.
+
+```js
+async function openPanel() {
+  const { Data } = await kf.app.listIntegrations();
+  showList(
+    Data.map(({ IntegrationId, Name, IsActive, Permissions }) => ({
+      id: IntegrationId,
+      name: Name,
+      isOn: IsActive,
+      canSeeRuns: Permissions.includes("ViewRuns"),
+      canTurnOff: IsActive && Permissions.includes("TurnOff"),
+    })),
+  );
+}
+
+// Without a cursor: the newest page
+async function openFailedRuns(id, cursor) {
+  const { Data, NextCursor } = await kf.app.getIntegration(id).listRuns({
+    status: "Failed",
+    ...(cursor && { cursor }),
+  });
+  // NextCursor is null on the last page, so only offer "Older" when there is one
+  showRuns(Data, NextCursor ? () => openFailedRuns(id, NextCursor) : null);
+}
+
+async function openRun(id, runId) {
+  const run = await kf.app.getIntegration(id).getRun(runId);
+  showRun({
+    about: run.Record?.Name,
+    failedStep: run.FailedStep,
+    steps: run.Steps.map((step) => ({
+      name: step.Name,
+      status: step.Status,
+      reason: step.Error?.Reason,
+    })),
+  });
+}
+
+async function turnOff(id) {
+  const sure = await askToConfirm(
+    "Turn off this Integration? Runs that already started go on. Anything that happens while it is off is not picked up later.",
+  );
+  if (!sure) return;
+  try {
+    await kf.app.getIntegration(id).turnOff();
+  } catch (error) {
+    showNotice(error.error);
+  }
+  // Read again, also after an error: the change may have happened
+  await openPanel();
+}
+```
+
 ### Errors
 
 Methods reject with `{ isError: true, error, errorCode }`. There is no `message`:
 read `error` for the text and `errorCode` to decide what to do. Show the `error`
-text for a code you do not handle.
+text for a code you do not handle. Other `KISSFLOW_ERROR_…` codes come from
+Kissflow as they are.
 
-| errorCode                            | Meaning                                                                                       |
-| ------------------------------------ | --------------------------------------------------------------------------------------------- |
-| `KISSFLOW_ERROR_00010`               | The person may not do this, or the app has no such Integration                                |
-| `KISSFLOW_ERROR_00060`               | A filter, page size or cursor was refused                                                     |
-| `KISSFLOW_ERROR_10288`               | The Integration has no such run                                                               |
-| `KISSFLOW_ERROR_10289`               | The run is still in the list, but its details are gone                                        |
-| `KISSFLOW_ERROR_30081`               | Kissflow did not answer a read in time. Any read can fail with it. Try again                  |
-| `INTEGRATION_SWITCH_OUTCOME_UNKNOWN` | `turnOn` or `turnOff` was not confirmed. It may have happened, so read the state before trying again |
-| `INTEGRATION_SWITCH_NOT_SENT`        | `turnOn` or `turnOff` was not sent, for example because the user is offline. Nothing changed  |
-| `INTEGRATION_INVALID_REQUEST`        | An id that is not an id, or a run-history value that cannot be sent                           |
-| `INTEGRATION_READ_TIMEOUT`           | No answer to a read reached the page in time. Try again                                       |
-| `INTEGRATION_OFFLINE`                | A read while the user is offline                                                              |
-| `INTEGRATION_NOT_IN_APP`             | Called outside an app                                                                         |
-| `INTEGRATION_HOST_TIMEOUT`           | The page around your code did not answer a read                                               |
-| `INTEGRATION_REQUEST_NOT_SENT`       | A read could not be handed to the page around your code                                       |
-| `INTEGRATION_UNEXPECTED_RESPONSE`    | Kissflow answered with something that cannot be used                                          |
-| `INTEGRATION_REQUEST_FAILED`         | A network failure, or one with no code of its own                                             |
+**Fix your code**
 
-Other `KISSFLOW_ERROR_…` codes come from Kissflow as they are.
+| errorCode                     | Meaning                                                              |
+| ----------------------------- | -------------------------------------------------------------------- |
+| `KISSFLOW_ERROR_00060`        | Kissflow refused a filter, page size or cursor                       |
+| `INTEGRATION_INVALID_REQUEST` | An id that is not an id, or a value that cannot be sent               |
+| `INTEGRATION_NOT_IN_APP`      | Called outside an app                                                |
 
-On a Kissflow host too old for these methods, a read waits 75 seconds and then
-rejects with `INTEGRATION_HOST_TIMEOUT`, and `turnOn` and `turnOff` wait 95 seconds
-and then reject with `INTEGRATION_SWITCH_OUTCOME_UNKNOWN`.
+**Not allowed, or not there**
 
-Form, field, gallery and table scripts are stopped after one minute, and they and
-page event scripts also stop when the next script starts on the same form,
-component or page. A pending call then ends without an answer, but a `turnOn` or
-`turnOff` that was already sent still happens. Use a custom component or a custom
-page to turn an Integration on or off.
+| errorCode              | Meaning                                                             |
+| ---------------------- | ------------------------------------------------------------------- |
+| `KISSFLOW_ERROR_00010` | The person may not do this, or the app has no such Integration      |
+| `KISSFLOW_ERROR_10288` | The Integration has no such run                                     |
+| `KISSFLOW_ERROR_10289` | The run is still in the list, but its details are gone              |
+
+**Try the read again**
+
+| errorCode                         | Meaning                                                                    |
+| --------------------------------- | -------------------------------------------------------------------------- |
+| `KISSFLOW_ERROR_30081`            | Kissflow was too slow                                                      |
+| `KISSFLOW_ERROR_10290`            | Too many runs to look through. Choose a shorter time range first           |
+| `INTEGRATION_READ_TIMEOUT`        | No answer from Kissflow reached the page around your code                  |
+| `INTEGRATION_HOST_TIMEOUT`        | The page around your code did not answer                                   |
+| `INTEGRATION_REQUEST_NOT_SENT`    | The request could not be handed to the page around your code               |
+| `INTEGRATION_OFFLINE`             | The user is offline                                                        |
+| `INTEGRATION_REQUEST_FAILED`      | A network failure, or one with no code of its own                          |
+| `INTEGRATION_UNEXPECTED_RESPONSE` | Kissflow answered with something that cannot be used                       |
+
+**`turnOn` and `turnOff`: read the state before trying again**
+
+| errorCode                            | Meaning                                                             |
+| ------------------------------------ | ------------------------------------------------------------------- |
+| `INTEGRATION_SWITCH_OUTCOME_UNKNOWN` | Not confirmed: the Integration may be on or off                     |
+| `KISSFLOW_ERROR_44029`               | Another change of it is still under way. Wait a little first        |
+
+**`turnOn` and `turnOff`: nothing changed**
+
+| errorCode                     | Meaning                                                                                                    |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `INTEGRATION_SWITCH_NOT_SENT` | Not sent, for example because the user is offline or a form script asked for it                            |
+| `KISSFLOW_ERROR_04445`        | It could not be switched. Someone with `ViewRunData` gets the reason instead, as it can hold an outside service's own text |
+
+On a Kissflow that does not have these methods yet, a read waits 75 seconds and
+then rejects with `INTEGRATION_HOST_TIMEOUT`, and `turnOn` and `turnOff` wait 95
+seconds and then reject with `INTEGRATION_SWITCH_OUTCOME_UNKNOWN`.
+
+A script stops when the next one starts on the same form, component or page, and
+a call it is waiting for then ends without an answer. A `turnOn` or `turnOff`
+that a page event script already sent still happens.
