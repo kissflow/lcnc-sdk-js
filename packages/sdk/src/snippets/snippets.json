@@ -46,6 +46,21 @@
 			"insertText": "const { Data, NextCursor } = await kf.app.getAgent(\"${1:agentId}\").listExecutions({ pageSize: ${2:20} });"
 		},
 		{
+			"label": "list integrations",
+			"documentation": "Lists this app's Integrations that the signed-in person may do something with",
+			"insertText": "const { Data } = await kf.app.listIntegrations();"
+		},
+		{
+			"label": "list integration runs",
+			"documentation": "Reads one page of an Integration's runs, newest first",
+			"insertText": "const { Data, NextCursor } = await kf.app.getIntegration(\"${1:integrationId}\").listRuns({ pageSize: ${2:20} });"
+		},
+		{
+			"label": "turn integration on or off",
+			"documentation": "Turns an Integration on or off at once, without asking: confirm with the person first. Off stops only new runs",
+			"insertText": "const { IsActive } = await kf.app.getIntegration(\"${1:integrationId}\").${2|turnOff,turnOn|}();"
+		},
+		{
 			"label": "read report",
 			"documentation": "Reads a flow report's calculated data in one call",
 			"insertText": "const report = kf.app.getReport(\"${1|Process,Form,Case|}\", \"${2:flowId}\", \"${3:reportId}\");\nconst { Data } = await report.getData();"

@@ -345,6 +345,73 @@ Methods:
           if (run.Status === "Completed") render(run.Output.items);
         });
 
+--- Class: Integration ---
+Description: An Integration of the current app: whether it is on, its run history, and turning it on or off. Runs as the signed-in user.
+Instantiation: const integration = kf.app.getIntegration("IntegrationId");   (no request until a method is called)
+To list the app's Integrations: kf.app.listIntegrations() (see Application).
+Source of truth: docs/src/content/docs/app/integration.md. Change that page first, then this summary of it.
+
+Permissions (each state's Permissions holds the ones the signed-in person has; Kissflow checks them on every call):
+  - ViewRuns: list, count and open runs: when, how long, status, the record, each step's name and status, a plain failure reason
+  - ViewRunData: also the trigger's data, each step's Input and Output, and the error's own Message
+  - TurnOn, TurnOff: turn it on, turn it off
+  - The app's Admins and editors and the Integration's own Admins have all four. Anyone else, an account admin included, has only what the Integration gives their app roles (nothing by default). A call without the permission rejects with KISSFLOW_ERROR_00010.
+  - Give app roles their access in Development, then deploy: a deploy replaces what Production had, so access given only there is gone after the next one.
+  - A field the person may not see is left out, not null.
+
+Methods:
+
+  getState() → Promise<IntegrationState>
+    - Returns: { IntegrationId, Name, IsActive: boolean, Permissions: ["ViewRuns" | "ViewRunData" | "TurnOn" | "TurnOff"], LastRunAt?: string | null }
+    - LastRunAt is null if it never ran, and left out for a person without ViewRuns.
+
+  turnOn() → Promise<IntegrationState>    (needs TurnOn)
+  turnOff() → Promise<IntegrationState>   (needs TurnOff)
+    - Resolves with the state after the change. Takes effect at once and asks the person nothing: confirm with them first in your own dialog.
+    - Off stops only new runs: runs that already started, wait or are queued go on. Events while it is off are lost. A later deploy does not turn it back on.
+    - Never retried, and can take close to a minute. INTEGRATION_SWITCH_OUTCOME_UNKNOWN = it may have happened: call getState() before trying again. INTEGRATION_SWITCH_NOT_SENT = nothing changed.
+    - KISSFLOW_ERROR_44029 = another change of it is still under way, perhaps the same person's second click: mostly over within a minute (at most 5 minutes when a turnOn broke off, 1 minute for a turnOff), then call getState(). KISSFLOW_ERROR_04445 = it could not be switched; a person with ViewRunData gets the reason's own text and its own code instead.
+    - Not from form, field, gallery or table scripts: those are stopped after 1 minute, so the host refuses it (INTEGRATION_SWITCH_NOT_SENT). Use a custom component or a custom app.
+    - A page event script stops when the next one starts on the same page or component: its waiting call then never settles, and no catch or finally runs. A change it already sent still happens.
+    - Example:
+        if (await askToConfirm("Turn off this Integration? Anything that happens while it is off is not picked up later.")) {
+          const { IsActive } = await kf.app.getIntegration("Notify_Finance_A00").turnOff();
+        }
+
+  listRuns({ pageSize?, cursor?, status?, createdAfter?, createdBefore? }?) → Promise<{ Data: IntegrationRun[], NextCursor: string | null, PreviousCursor: string | null }>
+    - The run history, newest first. Needs ViewRuns, which shows every run of the Integration. Runs are kept for 100 days. pageSize 1 to 200 (default 20).
+    - Each run: { RunId, Status, CreatedAt, StartedAt: string | null, CompletedAt: string | null, FailedStep: string | null }. CompletedAt is null until the run is over. FailedStep is the failed step's name: null unless Failed, and it can be null then too. For a step inside a loop or branch, listRuns names the loop or branch and getRun the step itself.
+    - Status: "Queued" | "NotStarted" | "Scheduled" | "Delayed" | "Awaiting" | "Resumed" | "Paused" | "Success" | "Skipped" | "Failed" | "Timeout". Only Success, Failed and Skipped are over; treat any other as still in progress (a Timeout run goes on once more and ends as Failed). There is no "Running".
+    - Page with cursors: pass NextCursor back as cursor for older runs, PreviousCursor for newer ones, with the same filters; each is null at its end. The same filters means the same values: work out a relative time once and keep it. The page size may change. A run arriving mid-paging never repeats or hides a row. A cursor does not expire; an empty page with both cursors null means the runs behind it are gone: start again without one.
+    - Filters (all optional): status (one, or an array), createdAfter (inclusive) / createdBefore (exclusive) as ISO date-times or Dates (a date alone such as "2026-12-01" is refused).
+    - A cursor used with other filters, an unknown or repeated status, a createdAfter not earlier than createdBefore, or a pageSize over 200 is refused with KISSFLOW_ERROR_00060. An empty status array, an invalid Date, a pageSize that is not a whole number of at least 1, and cursor: null are refused by the host before they are sent (INTEGRATION_INVALID_REQUEST): check NextCursor before asking for the next page.
+    - KISSFLOW_ERROR_10290 = the Integration has too many runs to look through for these filters (a status that few runs have is looked for in all of them, for 20 s at most). The same read fails again: add createdAfter, or a later one. countRuns can reject with it too.
+    - Example:
+        const page = await kf.app.getIntegration("Notify_Finance_A00").listRuns({ status: "Failed" });
+        const older = page.NextCursor ? await kf.app.getIntegration("Notify_Finance_A00").listRuns({ status: "Failed", cursor: page.NextCursor }) : null;
+
+  countRuns({ status?, createdAfter?, createdBefore? }?) → Promise<{ Count: number }>
+    - How many runs the filters match. Needs ViewRuns. Runs that arrive between a count and the pages read can make the two differ.
+    - Example:
+        const { Count } = await kf.app.getIntegration("Notify_Finance_A00").countRuns({ status: "Failed" });
+
+  getRun(runId) → Promise<IntegrationRunDetail>
+    - The run's fields from listRuns, plus:
+        Trigger: { Name, Status, Error: Failure | null, Output? }
+        Record: { RecordId, Name } | null   (the Kissflow record the run was about; Name is its title, which an app can build from any of its fields)
+        Steps: [{ StepId, ParentStepId: string | null, Name, Type, Status, Iteration: number | null, StartedAt, CompletedAt, Error: Failure | null, Input?, Output? }]
+        Failure: { Reason, HttpStatus: number | null, Message? }
+    - Reason: "AccessRefused" (401, 403) | "NotFound" (404) | "TooManyRequests" (429) | "RequestRefused" (other 4xx) | "ServiceUnavailable" (5xx) | "Unexpected"
+    - Needs ViewRuns. Input, Output and Message are left out for a person without ViewRunData.
+    - FailedStep is a name, and names repeat in a loop. To find the step itself, take the step with Status "Failed" that no other failed step has as its ParentStepId (a loop or branch around it is Failed too). A failed trigger says why in Trigger.Error.
+    - A run this Integration does not have rejects with KISSFLOW_ERROR_10288. KISSFLOW_ERROR_10289 = the run is still in the list but its details are gone.
+
+  Errors: methods reject with a plain object, { isError: true, error, errorCode }: no message, no stack, not instanceof Error. Besides the codes above, for reads (listIntegrations included):
+    - Read again on your own, three times at most: KISSFLOW_ERROR_30081 (Kissflow was too slow), INTEGRATION_READ_TIMEOUT.
+    - Read again when the person asks: INTEGRATION_OFFLINE, INTEGRATION_REQUEST_FAILED, INTEGRATION_UNEXPECTED_RESPONSE.
+    - Do not read again: INTEGRATION_HOST_TIMEOUT, INTEGRATION_REQUEST_NOT_SENT, INTEGRATION_NOT_IN_APP.
+  On a Kissflow host too old for these methods, a read waits 75 s, then rejects with INTEGRATION_HOST_TIMEOUT; turnOn and turnOff wait 95 s, then reject with INTEGRATION_SWITCH_OUTCOME_UNKNOWN.
+
 --- Class: Report ---
 Description: A flow report of the current app (Form, Process or Case flow; Datasets and lists have no reports). One call returns the report's calculated data instead of every record.
 Instantiation: const report = kf.app.getReport("Process", "FlowId", "ReportId");   (no request until a method is called)
@@ -376,6 +443,11 @@ Methods:
   getBoard(flowId)       → Board     — flowId (REQUIRED)
   getProcess(flowId)     → Process   — flowId (REQUIRED)
   getAgent(agentId)      → Agent     — agentId (REQUIRED)
+  listIntegrations({ pageSize?, pageNumber? }?) → Promise<{ Data: IntegrationState[] }>
+    - The app's Integrations the signed-in person may do something with; Data is empty when there are none.
+    - pageSize is a whole number from 1 to 200 (default 200) and pageNumber a whole number from 1 (default 1). A page shorter than pageSize is the last one.
+    - A pageSize over 200 is refused with KISSFLOW_ERROR_00060; one that is not a whole number of at least 1 is refused by the host before it is sent (INTEGRATION_INVALID_REQUEST), and so is such a pageNumber.
+  getIntegration(integrationId) → Integration — integrationId (REQUIRED)
   getReport(flowType, flowId, reportId) → Report — all REQUIRED; flowType: Form | Process | Case
   getVariable(key)       → Promise<any>
   setVariable(key, val?) → Promise<void>
@@ -441,6 +513,11 @@ Methods:
   Agent.listExecutions      → (none; { pageSize, cursor, status, stage, createdAfter, createdBefore, createdBy } optional)
   Agent.countExecutions     → (none; { status, stage, createdAfter, createdBefore, createdBy } optional)
   Agent.onExecutionComplete → executionId, onComplete
+  Application.listIntegrations → (none; { pageSize, pageNumber } optional)
+  Application.getIntegration → integrationId
+  Integration.listRuns      → (none; { pageSize, cursor, status, createdAfter, createdBefore } optional)
+  Integration.countRuns     → (none; { status, createdAfter, createdBefore } optional)
+  Integration.getRun        → runId
   Application.openPage      → pageId
   CustomComponent.watchParams → callback
 

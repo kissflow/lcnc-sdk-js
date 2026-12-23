@@ -510,7 +510,7 @@ export type AgentRunFilters = {
 export type AgentExecutionListOptions = AgentRunFilters & {
     /** A whole number from 1 to 200; default 20. */
     pageSize?: number;
-    /** `NextCursor` or `PreviousCursor` from an earlier page, with the same filters; leave it out for the newest page. */
+    /** `NextCursor` or `PreviousCursor` of an earlier page, with the same filters; leave it out for the newest page. */
     cursor?: string;
 };
 
@@ -538,6 +538,208 @@ export type AgentExecutionCount = {
  * There is no `message`: read `error` for the text.
  */
 export type AgentError = {
+    isError: true;
+    error?: string;
+    errorCode?: string;
+};
+
+// ============================================
+// Integration Types
+// ============================================
+
+/**
+ * What a person may do with an Integration:
+ * - `ViewRuns`: list, count and open its runs: when, how long, the status, the record a run was about, each step's
+ *   name and status, and a plain reason for a failure.
+ * - `ViewRunData`: also see what went through a run: the trigger's data, each step's input and output, and the
+ *   error's own text.
+ * - `TurnOn` and `TurnOff`: turn it on, turn it off.
+ *
+ * The App's Admins and editors and the Integration's own Admins have all four. Anyone else, an account admin included,
+ * has only what the Integration gives their App roles, which is nothing until an App Admin or editor sets it. Set it in
+ * Development: a deploy replaces what Production had. More may be added; ignore one you do not know.
+ */
+export type IntegrationPermission = "ViewRuns" | "ViewRunData" | "TurnOn" | "TurnOff" | (string & {});
+
+/** Whether an Integration is on, and what the signed-in person may do with it. */
+export type IntegrationState = {
+    IntegrationId: string;
+    Name: string;
+    /** `false` means that no new run starts. Runs that already started, wait or are queued still go on. */
+    IsActive: boolean;
+    /** Only the ones this person has. */
+    Permissions: IntegrationPermission[];
+    /** When it last ran, `null` if it never did. Left out for a person without `ViewRuns`. */
+    LastRunAt?: string | null;
+};
+
+export type IntegrationListOptions = {
+    /** A whole number from 1 to 200; default 200. */
+    pageSize?: number;
+    /** A whole number from 1; default 1. */
+    pageNumber?: number;
+};
+
+/**
+ * One page of the app's Integrations that the signed-in person may do something with. A page shorter than `pageSize`
+ * is the last one.
+ */
+export type IntegrationList = {
+    Data: IntegrationState[];
+};
+
+/**
+ * Where a run, or one step of it, is. Only `Success`, `Failed` and `Skipped` are over; treat every other status, and
+ * one you do not know, as still in progress. None says "running": a run keeps the status it had until it ends or waits.
+ * - `Skipped`: not run, because its condition was not met. Mostly a step's status.
+ * - `Queued`, `NotStarted`: created, and not over yet.
+ * - `Delayed`: waits in a Delay step. `Scheduled`: that wait is over and the run goes on.
+ * - `Awaiting`: waits for an answer to come back. `Resumed`: the answer came and the run goes on. `Timeout`: it did
+ *   not come in time; the run goes on once more to record that, and ends as `Failed`.
+ * - `Paused`: stopped between two steps, to go on later.
+ */
+export type IntegrationRunStatus =
+    | "Queued"
+    | "NotStarted"
+    | "Scheduled"
+    | "Delayed"
+    | "Awaiting"
+    | "Resumed"
+    | "Paused"
+    | "Success"
+    | "Skipped"
+    | "Failed"
+    | "Timeout"
+    | (string & {});
+
+/** One run in the run history. */
+export type IntegrationRun = {
+    RunId: string;
+    Status: IntegrationRunStatus;
+    CreatedAt: string;
+    StartedAt: string | null;
+    /** `null` until the run is over: `Success`, `Failed` or `Skipped`. */
+    CompletedAt: string | null;
+    /**
+     * The name of the step that failed, to show to a person: names repeat, for example in a loop. `null` unless the run
+     * is `Failed`, and it can be `null` then too. For a step inside a loop or a branch, `listRuns` names the loop or
+     * branch and `getRun` the step itself.
+     */
+    FailedStep: string | null;
+};
+
+/** What an Integration's run history may be narrowed by. Every filter is optional. */
+export type IntegrationRunFilters = {
+    /** One status, or several: `["Failed", "Timeout"]`. An empty list is refused. */
+    status?: IntegrationRunStatus | IntegrationRunStatus[];
+    /** Runs created at or after this time (an ISO date-time; UTC when no offset is given, or a Date). */
+    createdAfter?: string | Date;
+    /** Runs created before this time (an ISO date-time; UTC when no offset is given, or a Date). */
+    createdBefore?: string | Date;
+};
+
+export type IntegrationRunListOptions = IntegrationRunFilters & {
+    /** A whole number from 1 to 200; default 20. */
+    pageSize?: number;
+    /** `NextCursor` or `PreviousCursor` of an earlier page, with the same filters; leave it out for the newest page. */
+    cursor?: string;
+};
+
+/**
+ * One page of an Integration's runs, newest first. `NextCursor` reads older runs and `PreviousCursor` newer ones; each
+ * is `null` at its end of the history.
+ */
+export type IntegrationRunList = {
+    Data: IntegrationRun[];
+    NextCursor: string | null;
+    PreviousCursor: string | null;
+};
+
+/** How many runs the filters match. */
+export type IntegrationRunCount = {
+    Count: number;
+};
+
+/**
+ * Why a step or the trigger failed, in words that are safe to show:
+ * - `AccessRefused`: the other side did not accept the connection or its rights (HTTP 401 or 403).
+ * - `NotFound`: what the step asked for is not there (404).
+ * - `TooManyRequests`: the other side asked to slow down (429).
+ * - `RequestRefused`: it did not accept the request (any other 4xx).
+ * - `ServiceUnavailable`: it failed (5xx).
+ * - `Unexpected`: anything else.
+ *
+ * More may be added; show one you do not know as `Unexpected`.
+ */
+export type IntegrationFailureReason =
+    | "AccessRefused"
+    | "NotFound"
+    | "TooManyRequests"
+    | "RequestRefused"
+    | "ServiceUnavailable"
+    | "Unexpected"
+    | (string & {});
+
+export type IntegrationRunFailure = {
+    Reason: IntegrationFailureReason;
+    /** The HTTP status that came back, `null` when there was none. */
+    HttpStatus: number | null;
+    /** The error's own text, which can repeat what an outside service sent. Only with `ViewRunData`. */
+    Message?: string | null;
+};
+
+/** What started a run. */
+export type IntegrationRunTrigger = {
+    Name: string | null;
+    Status: IntegrationRunStatus | null;
+    /** `null` when it did not fail. */
+    Error: IntegrationRunFailure | null;
+    /** The data the run started with. Only with `ViewRunData`. */
+    Output?: unknown;
+};
+
+/** One step of a run. */
+export type IntegrationRunStep = {
+    StepId: string;
+    /** The step this one ran inside, such as a loop; `null` for a step of the Integration itself. */
+    ParentStepId: string | null;
+    Name: string | null;
+    Type: string | null;
+    Status: IntegrationRunStatus | null;
+    /** Which round of a loop this was; `null` outside a loop. */
+    Iteration: number | null;
+    StartedAt: string | null;
+    CompletedAt: string | null;
+    /** `null` when it did not fail. */
+    Error: IntegrationRunFailure | null;
+    /** What the step was given. Only with `ViewRunData`. */
+    Input?: unknown;
+    /** What the step gave back. Only with `ViewRunData`. */
+    Output?: unknown;
+};
+
+/** One run with what started it and its steps. */
+export type IntegrationRunDetail = IntegrationRun & {
+    Trigger: IntegrationRunTrigger;
+    /**
+     * The Kissflow record the run was about; `null` when it was about something else. `Name` is the record's title. An
+     * app can build a title from any of the record's fields, so it can show a value from one of them.
+     */
+    Record: { RecordId: string; Name: string | null } | null;
+    Steps: IntegrationRunStep[];
+};
+
+/**
+ * How an Integration call fails: a plain object, not an `Error` (no `message`, no stack). `error` is the message text and
+ * `errorCode` either the platform code (`KISSFLOW_ERROR_…`, such as `KISSFLOW_ERROR_00010`: not allowed,
+ * `KISSFLOW_ERROR_30081`: no answer in time, try again, `KISSFLOW_ERROR_10290`: too many runs to look through, add
+ * `createdAfter`, `KISSFLOW_ERROR_44029`: another change is under way, or `KISSFLOW_ERROR_04445`: it could not be
+ * switched) or an `INTEGRATION_…` code, including `INTEGRATION_HOST_TIMEOUT`, `INTEGRATION_REQUEST_NOT_SENT`,
+ * `INTEGRATION_SWITCH_OUTCOME_UNKNOWN` (it may have been turned on or off), `INTEGRATION_SWITCH_NOT_SENT` (nothing
+ * changed), and from the host `INTEGRATION_READ_TIMEOUT` and `INTEGRATION_OFFLINE`. The list may grow; fall back to
+ * `error` for an unknown code.
+ */
+export type IntegrationError = {
     isError: true;
     error?: string;
     errorCode?: string;
