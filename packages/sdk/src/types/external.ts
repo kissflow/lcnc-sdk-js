@@ -556,8 +556,8 @@ export type AgentError = {
  * - `TurnOn` and `TurnOff`: turn it on, turn it off.
  *
  * The App's Admins and editors and the Integration's own Admins have all four. Anyone else, an account admin included,
- * has only what the Integration gives their App roles, which is nothing until an App Admin or editor sets it. More
- * may be added; ignore one you do not know.
+ * has only what the Integration gives their App roles, which is nothing until an App Admin or editor sets it. Set it in
+ * Development: a deploy replaces what Production had. More may be added; ignore one you do not know.
  */
 export type IntegrationPermission = "ViewRuns" | "ViewRunData" | "TurnOn" | "TurnOff" | (string & {});
 
@@ -595,7 +595,7 @@ export type IntegrationList = {
  * - `Queued`, `NotStarted`: created, and not over yet.
  * - `Delayed`: waits in a Delay step. `Scheduled`: that wait is over and the run goes on.
  * - `Awaiting`: waits for an answer to come back. `Resumed`: the answer came and the run goes on. `Timeout`: it did
- *   not come in time.
+ *   not come in time; the run goes on once more to record that, and ends as `Failed`.
  * - `Paused`: stopped between two steps, to go on later.
  */
 export type IntegrationRunStatus =
@@ -621,8 +621,9 @@ export type IntegrationRun = {
     /** `null` until the run is over: `Success`, `Failed` or `Skipped`. */
     CompletedAt: string | null;
     /**
-     * The name of the step that failed. `null` unless the run is `Failed`, and it can be `null` then too. For a step
-     * inside a loop or a branch, `listRuns` names the loop or branch and `getRun` the step itself.
+     * The name of the step that failed, to show to a person: names repeat, for example in a loop. `null` unless the run
+     * is `Failed`, and it can be `null` then too. For a step inside a loop or a branch, `listRuns` names the loop or
+     * branch and `getRun` the step itself.
      */
     FailedStep: string | null;
 };
@@ -729,12 +730,14 @@ export type IntegrationRunDetail = IntegrationRun & {
 };
 
 /**
- * How an Integration call fails: `error` is the message text and `errorCode` either the platform code
- * (`KISSFLOW_ERROR_…`, such as `KISSFLOW_ERROR_00010`: not allowed, or `KISSFLOW_ERROR_30081`: no answer in time, try
- * again) or an `INTEGRATION_…` code, including `INTEGRATION_HOST_TIMEOUT`, `INTEGRATION_REQUEST_NOT_SENT`,
+ * How an Integration call fails: a plain object, not an `Error` (no `message`, no stack). `error` is the message text and
+ * `errorCode` either the platform code (`KISSFLOW_ERROR_…`, such as `KISSFLOW_ERROR_00010`: not allowed,
+ * `KISSFLOW_ERROR_30081`: no answer in time, try again, `KISSFLOW_ERROR_10290`: too many runs to look through, add
+ * `createdAfter`, `KISSFLOW_ERROR_44029`: another change is under way, or `KISSFLOW_ERROR_04445`: it could not be
+ * switched) or an `INTEGRATION_…` code, including `INTEGRATION_HOST_TIMEOUT`, `INTEGRATION_REQUEST_NOT_SENT`,
  * `INTEGRATION_SWITCH_OUTCOME_UNKNOWN` (it may have been turned on or off), `INTEGRATION_SWITCH_NOT_SENT` (nothing
  * changed), and from the host `INTEGRATION_READ_TIMEOUT` and `INTEGRATION_OFFLINE`. The list may grow; fall back to
- * `error` for an unknown code. There is no `message`: read `error` for the text.
+ * `error` for an unknown code.
  */
 export type IntegrationError = {
     isError: true;

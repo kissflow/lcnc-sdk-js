@@ -87,10 +87,12 @@ export class Integration extends BaseSDK {
 	 * shows every run of the Integration, whoever or whatever started it. Runs are kept for 100 days.
 	 *
 	 * Turn pages with the cursors a page returns: pass `NextCursor` for older runs or `PreviousCursor`
-	 * for newer ones, with the same filters (a cursor used with other filters is refused). Each is
-	 * `null` at its end. A run that arrives while you page never repeats or hides a row.
+	 * for newer ones, with the same filters (a cursor used with other filters is refused, so work out a
+	 * time such as "7 days ago" once). Each is `null` at its end. A run that arrives while you page never
+	 * repeats or hides a row.
 	 * `KISSFLOW_ERROR_30081` means that Kissflow did not answer in time: try again.
-	 * `KISSFLOW_ERROR_10290` means that there are too many runs to look through: add `createdAfter`.
+	 * `KISSFLOW_ERROR_10290` means that there are too many runs to look through, so the same call fails
+	 * again: add `createdAfter`, or a later one.
 	 *
 	 * @param options - pageSize (a whole number from 1 to 200, default 20), cursor, and the filters:
 	 * status (one or several), createdAfter, createdBefore
@@ -117,7 +119,8 @@ export class Integration extends BaseSDK {
 	/**
 	 * Count the runs the filters match. Needs `ViewRuns`, like {@link listRuns}.
 	 * `KISSFLOW_ERROR_30081` means that Kissflow did not answer in time: try again.
-	 * `KISSFLOW_ERROR_10290` means that there are too many runs to look through: add `createdAfter`.
+	 * `KISSFLOW_ERROR_10290` means that there are too many runs to look through, so the same call fails
+	 * again: add `createdAfter`, or a later one.
 	 *
 	 * @example
 	 * const { Count } = await integration.countRuns({ status: "Failed", createdAfter: startOfToday });
@@ -132,8 +135,8 @@ export class Integration extends BaseSDK {
 
 	/**
 	 * Read one run with what started it, the record it was about and its steps. Needs `ViewRuns`. The
-	 * data that went through the run (`Input`, `Output` and the error's `Message`) is there only for
-	 * someone who also has `ViewRunData`.
+	 * data that went through the run (`Input`, `Output` and the error's `Message`) is left out for someone
+	 * without `ViewRunData`.
 	 *
 	 * `KISSFLOW_ERROR_10288` means that the Integration has no such run, and `KISSFLOW_ERROR_10289` that
 	 * the run is still in the list but its details are gone. `KISSFLOW_ERROR_30081` means that Kissflow
@@ -141,7 +144,10 @@ export class Integration extends BaseSDK {
 	 *
 	 * @example
 	 * const run = await integration.getRun(runId);
-	 * const reason = run.Steps.find((step) => step.Status === "Failed")?.Error?.Reason;
+	 * const failed = run.Steps.filter((step) => step.Status === "Failed");
+	 * // A loop or branch around the failed step is Failed too: take the one no other failed step ran inside
+	 * const failedStep = failed.find((step) => !failed.some((other) => other.ParentStepId === step.StepId));
+	 * const reason = (failedStep ?? run.Trigger).Error?.Reason;
 	 */
 	getRun(runId: string): Promise<IntegrationRunDetail> {
 		return this._postMessageBounded(
@@ -160,7 +166,9 @@ export class Integration extends BaseSDK {
 	 * trying again. `INTEGRATION_SWITCH_NOT_SENT` means nothing changed (for example, the user is
 	 * offline, or a form, field, gallery or table script asked, which is stopped after a minute). It can
 	 * take close to a minute, because the trigger may live in an outside service; until it is done,
-	 * another change is refused with `KISSFLOW_ERROR_44029`.
+	 * another change is refused with `KISSFLOW_ERROR_44029`, also a second click of the same person.
+	 * `KISSFLOW_ERROR_04445` means that it could not be switched; someone with `ViewRunData` gets the
+	 * reason instead, with its own code.
 	 *
 	 * @example
 	 * const { IsActive } = await integration.turnOn();
